@@ -53,6 +53,7 @@ PDF, EPUB ve TXT arşivlerinizi kendi bilgisayarınızda veya sunucunuzda saklar
 - **Dayanıklı Görev Kuyruğu & Canlı İşlem Merkezi:** SQLite `UPDATE ... RETURNING` tabanlı çökme kurtarmalı kuyruk (`DurableTaskQueue` + *Dead-Letter Queue*) ve WebSocket (`/ws`) üzerinden canlı ilerleme/terminal log akışı.
 - **Gölge Kütüphaneci (Watchfolder) & Klasör Eşitleme:** Belirlenen klasöre düşen yeni PDF, EPUB ve TXT dosyalarını otomatik algılayıp analiz kuyruğuna alma.
 - **Artımlı Telegram Senkronizasyonu:** Telethon aracılığıyla *Kaydedilen Mesajlar* veya seçili kanallardan yalnızca son senkronizasyondan sonra eklenen yeni kitapları indirme.
+  > **Not (Oturum Güvenliği ve Kullanım Sınırı):** Telegram bağlantısı kurulduğunda üretilen `veriler/telegram.session` dosyası hesabınıza ait aktif oturum anahtarını içerir; bu dosya kimseyle paylaşılmamalı ve herkese açık ortamlara yüklenmemelidir. Aktarım özelliği yalnızca kullanıcının kendi kişisel belgeleri veya kullanım/indirme iznine sahip olduğu içeriklerle sınırlıdır.
 - **Mükerrer Eser Avcısı & PDF Optimize Edici:** SHA-256 dosya özeti ve başlık/yazar benzerliği ile çift kopya tespiti; büyük PDF'ler için yerel sıkıştırma.
 - **Taşınabilir Yedekleme & PKM Entegrasyonu:** Veritabanı, ayarlar ve kitaplar için tek tıkla tam ZIP yedeği; notları **Obsidian** (`.md`), **Anki** (`.tsv`) ve **BibTeX** (`.bib`) formatlarında dışa aktarma.
 
@@ -395,7 +396,7 @@ The following backend services are exposed as REST endpoints (`/docs`) with test
 
 ### Security Model at a Glance
 
-When `ACCESS_PASSWORD` is empty, the server strictly permits physical loopback (`127.0.0.1` / `::1`) socket connections and rejects LAN/remote requests with `403`. Setting `ACCESS_PASSWORD` (via `.env` or *Settings > Security & Phone* in the web UI) enables signed `boot_id` session cookies, brute-force IP lockouts, and secure access across Docker, mobile QR handoff, and OPDS e-readers.
+When `ACCESS_PASSWORD` is empty, the server strictly permits physical loopback (`127.0.0.1` / `::1`) socket connections and rejects LAN/remote requests with `403`. Setting `ACCESS_PASSWORD` (via `.env` or *Settings > Security & Phone* in the web UI) enables signed `boot_id` session cookies, brute-force IP lockouts, and secure access across Docker, mobile QR handoff, and OPDS e-readers. If Telegram sync is enabled, never share `veriler/telegram.session` (it holds your active account session), and use the feature strictly for your own or permitted content.
 
 ---
 
