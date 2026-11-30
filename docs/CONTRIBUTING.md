@@ -14,7 +14,7 @@ Thank you for your interest in contributing to Dijital Kütüphane! This documen
 
 ## Code of Conduct
 
-This project adheres to a Code of Conduct. By participating, you are expected to uphold this code. Please report unacceptable behavior via [GitHub Security Advisories](https://github.com/fatih-es/dijital-kutuphane/security/advisories) or contact the project maintainer via [GitHub Discussions](https://github.com/fatih-es/dijital-kutuphane/discussions).
+This project adheres to a Code of Conduct. By participating, you are expected to uphold this code. Please report unacceptable behavior via [GitHub Security Advisories](https://github.com/fatih1enes/Dijital-D-t-phanen/security/advisories) or contact the project maintainer via [GitHub Discussions](https://github.com/fatih1enes/Dijital-D-t-phanen/discussions).
 
 ## Getting Started
 
@@ -30,7 +30,7 @@ This project adheres to a Code of Conduct. By participating, you are expected to
 1. Fork the repository
 2. Clone your fork:
    ```bash
-   git clone https://github.com/fatih-es/dijital-kutuphane.git
+   git clone https://github.com/fatih1enes/Dijital-D-t-phanen.git
    cd dijital-kutuphane
    ```
 
@@ -231,7 +231,7 @@ If you have questions:
 
 - Open an issue with the `question` label
 - Check existing documentation
-- Join our [GitHub Discussions](https://github.com/fatih-es/dijital-kutuphane/discussions)
+- Join our [GitHub Discussions](https://github.com/fatih1enes/Dijital-D-t-phanen/discussions)
 
 ## License
 

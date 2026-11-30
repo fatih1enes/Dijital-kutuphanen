@@ -1,304 +1,194 @@
 # 📚 Dijital Kütüphane — Kapsamlı Kullanım ve Kurulum Kılavuzu
 
-Bu kılavuz; **Dijital Kütüphane & Araştırma Çalışma Alanı** uygulamasının sıfırdan kurulumundan, **Google Gemini API** anahtarı teminine, **Telegram kitap aktarım entegrasyonundan**, yapay zeka destekli okuma ve araştırma modüllerinin detaylı kullanımına kadar tüm aşamaları adım adım açıklamaktadır.
+Bu kılavuz; **Dijital Kütüphane & Araştırma Çalışma Alanı** uygulamasının sıfırdan kurulumundan **Google Gemini / Yerel AI** yapılandırmasına, **Telegram kitap senkronizasyonundan** sesli okuma, görünmez OCR, aralıklı tekrar (**FSRS v5**) ve çevrimdışı okuma kasasına kadar tüm özellikleri adım adım açıklar.
 
 ---
 
 ## 📑 İçindekiler
 1. [Genel Bakış ve Temel Felsefe](#1-genel-bakış-ve-temel-felsefe)
-2. [Sıfır Bir Bilgisayara Kurulum (Gereksinimler & Başlatma)](#2-sıfır-bir-bilgisayara-kurulum)
-3. [Google Gemini API Anahtarı Alma ve Yapılandırma](#3-google-gemini-api-anahtarı-alma)
-4. [Telegram Entegrasyonu (API Alma & Kitap Aktarımı)](#4-telegram-entegrasyonu-ve-kitap-aktarımı)
-5. [Kütüphane Yönetimi ve Temel Özellikler](#5-kütüphane-yönetimi-ve-temel-özellikler)
-6. [Okuma ve Araştırma Çalışma Alanı (Workspace)](#6-okuma-ve-araştırma-çalışma-alanı-workspace)
-7. [Görünüm Modları: Kart, Liste ve İstatistik](#7-görünüm-modları)
-8. [Ayarlar, Güvenlik ve Şifre Koruması](#8-ayarlar-güvenlik-ve-şifre-koruması)
+2. [Sıfır Bir Bilgisayara Kurulum (Windows, macOS, Linux, Docker)](#2-sıfır-bir-bilgisayara-kurulum)
+3. [Yapay Zeka Yapılandırması (Google Gemini & Yerel Ollama / LM Studio)](#3-google-gemini-api-anahtarı-alma)
+4. [Telegram Entegrasyonu ve Artımlı Kitap Aktarımı](#4-telegram-entegrasyonu-ve-kitap-aktarımı)
+5. [Kütüphane Yönetimi, Otomasyon ve Arşiv Bakımı](#5-kütüphane-yönetimi-ve-temel-özellikler)
+6. [Okuma, Seslendirme, OCR ve Araştırma Çalışma Alanı (Workspace)](#6-okuma-ve-araştırma-çalışma-alanı-workspace)
+7. [Hafıza Stüdyosu (FSRS v5), Görünümler ve PKM Dışa Aktarma](#7-görünüm-modları)
+8. [Ayarlar, Telefon Erişimi ve Güvenlik](#8-ayarlar-güvenlik-ve-şifre-koruması)
 9. [Sıkça Sorulan Sorular ve Sorun Giderme](#9-sıkça-sorulan-sorular-ve-sorun-giderme)
 
 ---
 
-<a name="1-genel-bakış-ve-temel-felsefe"></a>
+<a id="1-genel-bakış-ve-temel-felsefe"></a>
 ## 1. Genel Bakış ve Temel Felsefe
 
-Dijital Kütüphane; dijital kitap (PDF/EPUB/TXT) arşivinizi yöneten, yapay zeka aracılığıyla kitapların meta verilerini (yazar, kategori, detaylı özet, anahtar kavramlar) otomatik çıkaran ve kitaplarınızla derinlemesine etkileşime girmenizi sağlayan **tamamen yerel ve bağımsız** bir kütüphane sistemidir.
+Dijital Kütüphane; PDF, EPUB ve TXT arşivinizi yöneten, yapay zeka yardımıyla eserlerin metaverilerini (başlık, yazar, kategori, akademik özet, anahtar kavramlar) çıkaran ve kitaplarınızla derinlemesine çalışmanızı sağlayan **yerel öncelikli ve bağımsız** bir kütüphane sistemidir.
 
-* **Tam Veri Gizliliği:** Tüm kitaplarınız, notlarınız, veri tabanınız ve ayarlarınız yalnızca kendi bilgisayarınızda (`veriler/` klasöründe) saklanır. Üçüncü parti sunuculara veri aktarılmaz.
-* **Hibrit Yapay Zeka:** Bulutta **Google Gemini** (ücretsiz API kotasıyla son derece hızlı ve akıllı) veya yerel bilgisayarınızda **Ollama / LM Studio** ile çevrimdışı çalışabilme esnekliği sunar.
-* **Akıllı Okuma Ortamı:** Kitap okurken metin seçerek not alma, renkli vurgular ekleme ve kitap içeriği hakkında yapay zekaya sorular sorma imkanı verir.
+- **Tam Veri Gizliliği:** Tüm kitaplarınız, kapaklarınız, vurgularınız, hafıza kartlarınız ve SQLite veritabanınız yalnızca kendi bilgisayarınızdaki `veriler/` klasöründe tutulur.
+- **Hibrit Yapay Zeka:** Bulutta **Google Gemini Cascade** (ücretsiz katmanla uyumlu 5 kademeli yedekleme zinciri) veya bilgisayarınızda **Ollama / LM Studio** ile tamamen çevrimdışı çalışabilir.
+- **"Kâğıt ve Mürekkep" Okuma Deneyimi:** Göz yormayan editoryal tipografi, ChromaGuard™ okuma modları, doğal Türkçe sesli okuma ve kanıt referanslı araştırma araçlarını tek çatı altında sunar.
 
 ---
 
-<a name="2-sıfır-bir-bilgisayara-kurulum"></a>
+<a id="2-sıfır-bir-bilgisayara-kurulum"></a>
 ## 2. Sıfır Bir Bilgisayara Kurulum
 
-Uygulama, sıfır bir bilgisayarda (daha önce hiç çalıştırılmamış sistemlerde) tek bir tıklamayla kurulup çalışabilecek şekilde tasarlanmıştır.
-
 ### Sistem Gereksinimleri
-* **İşletim Sistemi:** Windows 10/11, macOS veya Linux.
-* **Python Sürümü:** Python 3.10 veya üzeri (Python 3.11, 3.12, 3.13 tam desteklenir).
-  > **⚠️ ÖNEMLİ (Python Kurulumu):** Python'ı [python.org/downloads](https://www.python.org/downloads/) adresinden kurarken kurulum penceresinin en altında yer alan **`[X] Add python.exe to PATH`** kutucuğunu **mutlaka işaretleyin**.
+- **İşletim Sistemi:** Windows 10/11, macOS (Apple Silicon & Intel) veya Linux.
+- **Python Sürümü:** Python **3.10 veya üzeri** (`3.10`, `3.11`, `3.12`, `3.13` tam desteklenir).
+  > **⚠️ ÖNEMLİ (Windows Python Kurulumu):** Python'ı [python.org/downloads](https://www.python.org/downloads/) adresinden kurarken kurulum penceresinin en altındaki **`[X] Add python.exe to PATH`** kutucuğunu **mutlaka işaretleyin**.
 
 ---
 
 ### Windows'ta Tek Tıkla Kurulum ve Başlatma (Önerilen)
-1. İndirdiğiniz zip arşivini bilgisayarınızda istediğiniz bir klasöre çıkartın (örn: Masaüstü).
+1. Proje klasörünü bilgisayarınızda istediğiniz bir konuma çıkartın.
 2. Klasör içindeki **`BASLAT.bat`** dosyasına çift tıklayın.
 3. Betik otomatik olarak:
-   - Python'ın sistemde varlığını denetler.
-   - İzole bir sanal ortam (`.venv`) oluşturur.
-   - Gerekli tüm kütüphaneleri (`requirements.txt`) otomatik olarak indirip kurar.
-   - Varsayılan yapılandırma dosyalarını (`.env` ve veri tabanı şemasını) hazırlar.
-   - Kütüphane sunucusunu başlatır ve varsayılan web tarayıcınızda `http://localhost:8000` adresini otomatik açar.
+   - Python 3.10+ sürümünü doğrular,
+   - İzole bir sanal ortam oluşturur ve `requirements.txt` bağımlılıklarını kurar,
+   - Güvenli `.env` yapılandırmasını ve `veriler/` klasör yapısını hazırlar,
+   - Kütüphane sunucusunu başlatır ve tarayıcınızda `http://localhost:8000` adresini otomatik açar.
+
+*(İsteğe bağlı olarak Poppler + Türkçe Tesseract OCR dahil tam kurulum yapmak isterseniz PowerShell'de `powershell -ExecutionPolicy Bypass -File .\docs\alternatif_kurulum\kurulum.ps1` komutunu çalıştırabilirsiniz.)*
 
 ---
 
-### Linux veya macOS'ta Kurulum
+### macOS ve Linux'ta Kurulum
 
 #### Yöntem 1: Tek Komutla Otomatik Kurulum (Önerilen)
-Terminali açarak proje dizinine gidin ve tek komutla başlatın:
+Terminali proje dizininde açıp şu komutları çalıştırın:
 ```bash
 chmod +x baslat.sh
 ./baslat.sh
 ```
-*Bu betik Python ortamınızı denetler, `.venv` sanal ortamını oluşturur, bağımlılıkları yükler, `.env` dosyasını hazırlar ve tarayıcınızda `http://localhost:8000` adresini otomatik açar.*
+*(Ubuntu/Debian sistemlerde ilk kurulumdan önce `python3-venv` paketi yoksa `sudo apt update && sudo apt install -y python3-venv` komutuyla yükleyebilirsiniz.)*
 
-#### Yöntem 2: Manuel Kurulum
+#### Yöntem 2: Docker Compose ile Sunucu Kurulumu
 ```bash
-# 1. Sanal ortam oluşturun ve aktif edin
-python3 -m venv .venv
-source .venv/bin/activate
-
-# 2. Gerekli kütüphaneleri yükleyin
-pip install -r requirements.txt
-
-# 3. Kütüphaneyi başlatın
-python main.py
+cp .env.example .env
+# .env dosyasında güçlü bir ACCESS_PASSWORD tanımlayın
+docker compose up -d --build
 ```
-Sunucu başladığında tarayıcınızdan **`http://localhost:8000`** adresine gidin.
 
 ---
 
-### İsteğe Bağlı Ek Bileşenler
-* **Tesseract OCR (Taranmış / Resim Halindeki PDF'ler İçin):** Metin tabakası olmayan, sadece taranmış fotoğraf sayfalarından oluşan eski kitaplarda görünmez metin katmanı çıkarmak ve yapay zekanın sayfaları okuyabilmesi için sisteminizde Tesseract OCR yüklü olması önerilir:
-  - **macOS (Apple Silicon & Intel):** Terminalde Homebrew ile tek satırda kurabilirsiniz:
-    ```bash
-    brew install tesseract tesseract-lang poppler
-    ```
-    *(macOS üzerinde Homebrew `/opt/homebrew/bin/tesseract` veya `/usr/local/bin/tesseract` yolunu otomatik ekler; Ayarlar menüsünden manuel yol belirtmenize gerek kalmaz.)*
-  - **Windows için:** [Tesseract-OCR Windows Installer](https://github.com/UB-Mannheim/tesseract/wiki) indirip kurun. Kurulum yolunu kütüphanenin **Ayarlar** menüsündeki "Tesseract Yolu" alanına yazabilirsiniz (örn: `C:\Program Files\Tesseract-OCR\tesseract.exe`).
-  - **Linux (Debian/Ubuntu):**
-    ```bash
-    sudo apt update && sudo apt install -y tesseract-ocr tesseract-ocr-tur tesseract-ocr-eng poppler-utils
-    ```
-
----
-
-<a name="3-google-gemini-api-anahtarı-alma"></a>
-## 3. Google Gemini API Anahtarı Alma ve Yapılandırma
-
-Google Gemini; kitap kapaklarını görsel olarak tanıma, kitap başlığını, yazarını, kategorisini çıkarma ve kapsamlı özetler üretme işlemlerini saniyeler içinde tamamlar. Google, bireysel kullanıcılar için **ücretsiz tier (Free Tier)** sunmaktadır ve kişisel kütüphane için fazlasıyla yeterlidir.
-
-### Adım Adım API Anahtarı Alma:
-1. Web tarayıcınızdan **[Google AI Studio (aistudio.google.com)](https://aistudio.google.com/)** adresine gidin.
-2. Google (Gmail) hesabınızla oturum açın.
-3. Sol taraftaki menüden veya sağ üst köşeden **"Get API key"** (API Anahtarı Al) seçeneğine tıklayın.
-4. Açılan pencerede **"Create API key in new project"** (Yeni projede anahtar oluştur) butonuna basın.
-5. Birkaç saniye içinde `AIzaSy...` ile başlayan benzersiz API anahtarınız ekranda belirecektir.
-6. Yanındaki **Kopyala (Copy)** simgesine tıklayarak anahtarı panonuza alın.
-
-### API Anahtarını Kütüphaneye Tanımlama:
-İki kolay yoldan birini seçebilirsiniz:
-
-* **Yol A — Arayüz Üzerinden (En Kolayı):**
-  1. Kütüphaneyi açın (`http://localhost:8000`).
-  2. Sağ üst köşedeki **⚙️ Ayarlar** çarkına tıklayın.
-  3. **Yapay Zeka Servis Sağlayıcısı:** `Google Gemini` seçin.
-  4. **Yapay Zeka API Anahtarı:** Kopyaladığınız `AIzaSy...` anahtarını yapıştırın.
-* **Gemini Modeli:** `gemini-3.5-flash-lite` (varsayılan) veya kademeli zincir üzerinden `gemini-3.8-flash` / `gemini-3.7-flash` / `gemini-3.6-flash` / `gemini-3.5-flash`.
-  6. Alttaki **"Ayarları Kaydet"** butonuna tıklayın.
-
-* **Yol B — `.env` Dosyası Üzerinden:**
-  Klasördeki `.env` dosyasını Not Defteri ile açın ve şu satırı düzenleyin:
-  ```env
-  GEMINI_API_KEY=AIzaSy...kopyaladiginiz_anahtar...
+### İsteğe Bağlı OCR Bileşenleri (Taranmış PDF'ler İçin)
+Metin katmanı olmayan, yalnızca taranmış sayfa fotoğraflarından oluşan eski PDF'lerde görünmez seçilebilir metin katmanı üretmek için sisteminizde **Tesseract OCR** kurulu olması önerilir:
+- **macOS (Homebrew):**
+  ```bash
+  brew install tesseract tesseract-lang poppler
   ```
-  Dosyayı kaydedip kütüphaneyi yeniden başlatın.
+- **Windows:** [Tesseract-OCR Windows Installer](https://github.com/UB-Mannheim/tesseract/wiki) kurabilir veya `docs\alternatif_kurulum\kurulum.ps1` betiğini çalıştırabilirsiniz. Uygulama standart kurulum yollarını otomatik tanır.
+- **Ubuntu / Debian:**
+  ```bash
+  sudo apt update && sudo apt install -y tesseract-ocr tesseract-ocr-tur tesseract-ocr-eng poppler-utils
+  ```
 
 ---
 
-<a name="4-telegram-entegrasyonu-ve-kitap-aktarımı"></a>
-## 4. Telegram Entegrasyonu (API Alma & Kitap Aktarımı)
+<a id="3-google-gemini-api-anahtarı-alma"></a>
+## 3. Yapay Zeka Yapılandırması (Google Gemini & Yerel Modeller)
 
-Telegram entegrasyonu sayesinde telefonunuzdan veya bilgisayarınızdan Telegram'daki **Kaydedilen Mesajlar (Saved Messages)** bölümüne veya belirlediğiniz bir kanala/gruba attığınız PDF kitapları, tek tıkla kütüphanenize otomatik aktarabilirsiniz.
+### Seçenek A: Google Gemini API Anahtarı Alma (Ücretsiz Katman)
+1. Tarayıcınızdan **[Google AI Studio (aistudio.google.com)](https://aistudio.google.com/)** adresine gidin ve Google hesabınızla giriş yapın.
+2. **"Get API key"** → **"Create API key"** adımlarını izleyerek `AIzaSy...` ile başlayan anahtarınızı kopyalayın.
+3. Kütüphane arayüzünde (`http://localhost:8000`) sağ üstteki **⚙️ Ayarlar** düğmesine tıklayın:
+   - **Yapay Zeka Servis Sağlayıcısı:** `Google Gemini` seçin.
+   - **Yapay Zeka API Anahtarı:** Kopyaladığınız anahtarı yapıştırın.
+   - **Gemini Cascade Modu:** Etkin bırakıldığında kota dolumu durumunda modeller (`gemini-3.8-flash` → `gemini-3.5-flash-lite`) arasında otomatik geçiş yapılır.
+4. **"Ayarları Kaydet"** düğmesine tıklayın *(veya `.env` dosyasına `GEMINI_API_KEY=...` olarak ekleyin)*.
 
-### 1. Adım: Telegram API Bilgilerini (API ID & API Hash) Alma
-Telegram güvenlik politikası gereği harici istemciler için resmi bir `api_id` ve `api_hash` talep eder. Bu işlem **yalnızca 1 kez** yapılır ve 1 dakika sürer:
-
-1. Tarayıcınızdan **[my.telegram.org](https://my.telegram.org)** adresine gidin.
-2. Telegram'a kayıtlı telefon numaranızı uluslararası formatta yazın (Örnek: `+905xxxxxxxxx`) ve **Next**'e tıklayın.
-3. Telegram mobil veya masaüstü uygulamanıza Telegram resmi servisinden bir **onay kodu (login code)** gelecektir. Bu kodu tarayıcıya girip oturum açın.
-4. Açılan menüden **"API development tools"** bağlantısına tıklayın.
-5. Yeni bir uygulama kayıt formu çıkar:
-   - **App title:** `Dijital Kutuphanem` yazabilirsiniz.
-   - **Short name:** `kutuphane` yazabilirsiniz.
-   - Platform ve URL kısımlarını varsayılan bırakabilirsiniz.
-6. **"Create application"** butonuna tıklayın.
-7. Sayfanın en üstünde iki kritik bilgi görüntülenecektir:
-   - **`App api_id`:** (örn: `28471928` gibi rakamlardan oluşur)
-   - **`App api_hash`:** (örn: `b4f8a3c9e1...` gibi 32 karakterlik metindir)
-8. Bu iki değeri kopyalayın.
+### Seçenek B: Tamamen Çevrimdışı Yerel Yapay Zeka (Ollama / LM Studio)
+1. Bilgisayarınızda [Ollama](https://ollama.com/) veya [LM Studio](https://lmstudio.ai/) çalıştırın.
+2. **⚙️ Ayarlar** menüsünden sağlayıcı olarak `Ollama` veya `LM Studio` seçin, yerel sunucu adresini (örn. `http://localhost:11434/v1` veya `http://localhost:1234/v1`) ve model adını girip kaydedin.
 
 ---
 
-### 2. Adım: Kütüphanede Telegram Bağlantısını Kurma
-1. Kütüphane arayüzünde üst menüdeki mavi **Telegram simgesine** (veya ana sayfadaki *"Telegram'dan Aktar"* butonuna) tıklayın.
-2. Açılan pencerede:
-   - **Telegram API ID:** my.telegram.org'dan aldığınız rakamları girin.
-   - **Telegram API Hash:** my.telegram.org'dan aldığınız hash kodunu yapıştırın.
-   - **Hedef Sohbet / Kanal ID:**
-     - Kendi kişisel notlarınıza/kaydedilen mesajlarınıza attığınız kitaplar için varsayılan olarak **`me`** bırakın.
-     - Özel bir kanal veya gruptan çekecekseniz kanalın kullanıcı adını (örn: `@kitapkanalim`) veya chat ID'sini yazabilirsiniz.
-   - **Bağlantı Türü:** `Kullanıcı Hesabı (Önerilen)` seçili olsun.
-3. **"Hesaba Bağlan"** butonuna basın.
-4. Sistem telefon numaranızı soracaktır; numaranızı girin (`+905xxxxxxxxx`).
-5. Telegram uygulamanıza gelen 5 haneli doğrulama kodunu açılan kutuya yazın. *(Hesabınızda İki Adımlı Doğrulama/2FA parolası varsa şifrenizi de girin).*
-6. Ekranda **"✅ Telegram Bağlantısı Aktif"** onayını göreceksiniz.
+<a id="4-telegram-entegrasyonu-ve-kitap-aktarımı"></a>
+## 4. Telegram Entegrasyonu ve Artımlı Kitap Aktarımı
+
+Telefonunuzdan veya bilgisayarınızdan Telegram'daki **Kaydedilen Mesajlar (Saved Messages)** sohbetine ya da belirlediğiniz bir kanala gönderdiğiniz PDF/EPUB kitapları tek tıkla kütüphanenize aktarabilirsiniz.
+
+### 1. Adım: Telegram API Bilgilerini Alma (Tek Seferlik)
+1. **[my.telegram.org](https://my.telegram.org)** adresine gidin ve telefon numaranızla (`+905...`) giriş yapın *(onay kodu Telegram uygulamanızın içine gelir)*.
+2. **"API development tools"** bölümüne tıklayın.
+3. Kısa formu doldurup (`App title: Dijital Kutuphanem`, `Short name: kutuphane`) **"Create application"** düğmesine basın.
+4. Ekranda üretilen **`App api_id`** (sayısal) ve **`App api_hash`** (32 karakter) değerlerini kopyalayın.
+
+### 2. Adım: Kütüphaneden Bağlanma ve Senkronizasyon
+1. Arayüzdeki **Telegram** penceresini açın; `API ID`, `API Hash` ve hedef sohbet (`me` = Kaydedilen Mesajlar, veya `@kanaladi`) bilgilerini girip **"Hesaba Bağlan"** düğmesine basın.
+2. Telefon numaranızı ve Telegram uygulamanıza gelen doğrulama kodunu *(varsa 2FA parolanızı)* girin.
+3. **"Kitapları Şimdi Senkronize Et"** düğmesine bastığınızda yeni kitaplar `veriler/Dijital_Kutuphane/` dizinine indirilir ve analiz kuyruğuna eklenir. Sistem son mesaj kimliğini (`telegram_last_msg_id`) hatırladığı için sonraki eşitlemelerde yalnızca **yeni eklenen** dosyaları çeker.
 
 ---
 
-### 3. Adım: Kitapları Senkronize Etme ve Akıllı Filtre
-* Bağlantı sağlandıktan sonra **"Kitapları Şimdi Senkronize Et"** butonuna basmanız yeterlidir.
-* Sistem hedef sohbetteki tüm PDF ve EPUB dosyalarını tarar, bilgisayarınıza indirir (`veriler/Dijital_Kutuphane/`).
-* **Akıllı Değişim Takibi (Incremental Sync):** Sistem en son indirilen mesajın kimliğini (`telegram_last_msg_id`) ve tarihini hatırlar. Bir sonraki senkronizasyon butonuna bastığınızda eski dosyalar tekrar indirilmez; yalnızca sohbete **yeni eklenen** kitaplar tespit edilir ve kuyruğa alınır.
+<a id="5-kütüphane-yönetimi-ve-temel-özellikler"></a>
+## 5. Kütüphane Yönetimi, Otomasyon ve Arşiv Bakımı
+
+- **Kitap Ekleme Yolları:**
+  1. Dosyaları doğrudan tarayıcı penceresine **sürükleyip bırakın** veya **"Dosya Seç"** düğmesini kullanın.
+  2. `veriler/Dijital_Kutuphane/` klasörüne haricen kopyaladığınız kitapları **"Kütüphaneyi Eşitle"** düğmesiyle taratın.
+  3. **Gölge Kütüphaneci (Watchfolder):** Ayarlar menüsünden bir izleme klasörü tanımlayarak o klasöre düşen yeni kitapların otomatik içe aktarılmasını sağlayın.
+- **Anında Kataloglama ve Canlı İşlem Merkezi:** Yüklenen kitabın kapak görseli ve AI metaverisi çıkarılır çıkarılmaz kitap vitrinde tıklanabilir hale gelir; tam metin `FTS5` indekslemesi arka planda sessizce tamamlanır. Sağ üstteki **İşlem Merkezi** kapsülünden tüm görevleri ve canlı logları takip edebilirsiniz.
+- **Mükerrer Eser Avcısı ve PDF Sıkıştırma:** Ayarlar / Araçlar bölümünden SHA-256 ve başlık/yazar benzerliğiyle çift kopyaları temizleyebilir, yüksek boyutlu PDF'leri yerel olarak sıkıştırabilirsiniz.
 
 ---
 
-<a name="5-kütüphane-yönetimi-ve-temel-özellikler"></a>
-## 5. Kütüphane Yönetimi ve Temel Özellikler
+<a id="6-okuma-ve-araştırma-çalışma-alanı-workspace"></a>
+## 6. Okuma, Seslendirme, OCR ve Araştırma Çalışma Alanı (Workspace)
 
-### Kitap Ekleme Yolları
-1. **Sürükle & Bırak:** İstediğiniz PDF veya EPUB dosyasını tarayıcı penceresine sürükleyip bırakın.
-2. **"Dosya Seç" Butonu:** Karşılama alanındaki butonla dosya gezgininden kitap seçin.
-3. **Fiziksel Klasörden Eşitleme:** Bilgisayarınızdaki `veriler/Dijital_Kutuphane/` klasörüne dilediğiniz zaman haricen klasörler ve PDF'ler kopyalayabilirsiniz. Ardından arayüzdeki **"Kütüphaneyi Eşitle (Tara)"** butonuna bastığınızda klasör taranır, yeni dosyalar anında kütüphaneye dahil edilir.
+Bir eserin **"Kitabı Oku"** düğmesine tıkladığınızda tam ekran araştırma çalışma alanı açılır:
 
-### Arka Planda Otomatik Yapay Zeka Analizi
-Bir kitap yüklendiğinde arka planda asenkron işçi devreye girer:
-1. Kitabın ilk sayfalarından yüksek kaliteli kapak görseli (`thumbnails/`) üretilir.
-2. Kitabın ilk 10-20 sayfası taranarak metin analizi hazırlanır.
-3. Gemini / Yerel AI modeli metni inceleyerek:
-   - Kitabın gerçek adını ve alt başlığını,
-   - Yazarını,
-   - 16 standart kategoriden en uygununu ve alt kategorisini,
-   - Akademik nitelikte kapsamlı bir özetini,
-   - 5-7 adet anahtar kavramını (Keywords) otomatik olarak çıkarıp kaydeder.
-
-### Canlı İşlem Merkezi ve Terminal Logları (`>_`)
-Ekranın sağ üst köşesindeki **`>_` terminal butonuna** tıklayarak arka planda gerçekleşen işlemleri canlı olarak izleyebilirsiniz:
-- Hangi kitabın indirildiği,
-- OCR durumları,
-- Yapay zeka istek ve yanıt süreleri,
-- Olası hatalar veya uyarılar anlık olarak terminal ekranına akar.
-
-### Koleksiyonlar ve Favoriler
-* Kitap kartlarındaki veya detay penceresindeki **❤️ Favori** butonu ile favorilerinize ekleyebilirsiniz.
-* Araç çubuğundaki **"Favoriler"** filtresine basarak yalnızca favorilerinizi listeleyebilirsiniz.
-* Kitapları tematik koleksiyonlara (örn: *"2026 Okuma Listem"*, *"Felsefe Araştırmaları"*) ekleyebilir, koleksiyon bazlı filtreleme yapabilirsiniz.
-
-### Toplu Yönetim
-Araç çubuğundaki **"Yönet"** butonuna basarak seçim modunu açabilirsiniz. Birden fazla kitabı seçerek tek seferde silebilir veya koleksiyonlara atayabilirsiniz.
+- **ChromaGuard™ Okuma Yüzeyleri ve Düzenler:** *Gündüz*, *Sepya*, *E-Ink* ve *Gece* yüzeyleri arasında geçiş yapabilir; tek sayfa, çift sayfa veya dikey akış düzeninde okuyabilirsiniz.
+- **Doğal Sesli Okuma (Neural TTS + Karaoke):** Üst araç çubuğundaki sesli okuma kontrolüyle kitabı doğal Türkçe seslerle dinleyebilir, okunan cümlenin ve kelimenin sayfa üzerinde canlı vurgulanmasını takip edebilirsiniz.
+- **Görünmez OCR Katmanı:** Taranmış resim PDF'lerde OCR katmanını tetikleyerek sayfa görüntüsünü bozmadan metin seçebilir, kopyalayabilir ve arama yapabilirsiniz.
+- **Vurgular, Notlar, Filmstrip ve Yer İmleri:** Fareyle seçtiğiniz metinleri 4 farklı renkle vurgulayabilir, koordinatlı not ekleyebilir, alt sayfa şeridi (*Filmstrip*) ve İçindekiler (*TOC*) çekmecesiyle sayfalar arasında hızla gezinebilirsiniz.
+- **Kanıt Balonlu Kitap Asistanı:** Sağ paneldeki yapay zeka asistanına kitap hakkında sorular sorabilir; yanıtlardaki sayfa referans balonlarına tıklayarak doğrudan kanıtın bulunduğu sayfaya atlayabilirsiniz.
+- **Çevrimdışı Okuma Kasası (Offline Vault):** Seçtiğiniz kitapları tarayıcının yerel kasasına mühürleyerek internet veya sunucu bağlantısı olmadan da okumaya devam edebilirsiniz.
 
 ---
 
-<a name="6-okuma-ve-araştırma-çalışma-alanı-workspace"></a>
-## 6. Okuma ve Araştırma Çalışma Alanı (Workspace)
+<a id="7-görünüm-modları"></a>
+## 7. Hafıza Stüdyosu (FSRS v5), Görünümler ve PKM Dışa Aktarma
 
-Bir kitabın altındaki **"Kitabı Oku"** butonuna bastığınızda, tarayıcınız gelişmiş bir dijital okuma ve araştırma laboratuvarına dönüşür:
-
-### Okuma Düzenleri
-* **Tek Sayfa:** Sayfaları tek tek incelemek ve odaklanmak için idealdir.
-* **Çift Sayfa (Kitap Modu):** Gerçek bir basılı kitap gibi yan yana iki sayfa görüntüler.
-* **Dikey Akış:** Web sayfası gibi aşağıya doğru kesintisiz kaydırarak okuma sağlar.
-
-### Metin Vurgulama ve Not Alma
-* Okuma sırasında farenizle herhangi bir cümleyi seçtiğinizde üzerinde pratik bir menü belirir:
-  - **Sarı, Yeşil, Mavi, Pembe** renklerden biriyle metni vurgulayabilirsiniz.
-  - Vurguladığınız yere özel not ekleyebilirsiniz.
-* Sol paneldeki **"Notlar"** sekmesinde aldığınız tüm notlar sayfa numaralarıyla listelenir; tıkladığınızda doğrudan ilgili sayfaya ve cümleye gidersiniz.
-
-### PDF İçi Canlı Kelime Arama
-* Sol taraftaki arama simgesine tıklayıp bir kelime yazdığınızda, kitabın tamamı taranır ve kelimenin geçtiği sayfalar sonuç listesinde özet parçacıklarıyla gösterilir.
-* Tıkladığınızda o sayfaya gidilir ve aranan kelimeler sayfa üzerinde sarı ışıkla vurgulanır.
-
-### Kitap İçi Yapay Zeka Asistanı
-* Çalışma alanının sağındaki **"Kütüphane Asistanı"** paneli, o an okuduğunuz kitabın bağlamına tam olarak hakimdir.
-* Asistana:
-  - *"Bu sayfadaki ana fikri 3 maddede açıkla."*
-  - *"Yazarın 4. bölümdeki tezini özetle."*
-  - *"Bu kitapta geçen kavramları karşılaştır."*
-  gibi komutlar vererek araştırmalarınızı derinleştirebilirsiniz.
-
-### Otomatik Kaldığın Yeri Hatırlama
-Kitaptan çıktığınızda veya tarayıcıyı kapattığınızda son okuduğunuz sayfa veri tabanına kaydedilir. Kitabı tekrar açtığınızda otomatik olarak kaldığınız sayfadan başlar.
+- **FSRS v5 Aktif Hatırlama Stüdyosu:** Kitaplarda aldığınız not ve vurgulardan aralıklı tekrar kartları üretebilir, bilimsel *FSRS v5* planlayıcısıyla günlük tekrar seansları yapabilirsiniz.
+- **Görünüm Modları ve Derin Arama:** Kütüphanenizi **Kart**, **Liste** veya **İstatistik** görünümünde inceleyebilir; **Derin Arama (FTS5)** ile tüm kitapların sayfa içeriklerinde milisaniyeler içinde arama yapabilirsiniz.
+- **Mobil QR Handoff & OPDS 1.2:** Açık kitabı QR kod ile telefonunuza aktarabilir veya KOReader / Moon+ Reader / Apple Books uygulamalarından `http://<bilgisayar-ip>:8000/opds` adresine bağlanabilirsiniz.
+- **PKM & Tam Yedek Dışa Aktarma:** Notlarınızı **Obsidian (`.md`)**, **Anki (`.tsv`)** veya **BibTeX (`.bib`)** olarak; tüm arşivinizi ise tek tıkla taşınabilir **ZIP tam yedeği** olarak dışa aktarabilirsiniz.
 
 ---
 
-<a name="7-görünüm-modları"></a>
-## 7. Görünüm Modları
+<a id="8-ayarlar-güvenlik-ve-şifre-koruması"></a>
+## 8. Ayarlar, Telefon Erişimi ve Güvenlik
 
-Araç çubuğundaki düğmelerle kütüphanenizi farklı perspektiflerden görüntüleyebilirsiniz:
+### Şifre Koruması (Telefon, Yerel Ağ, OPDS ve Docker Erişimi)
+Güvenlik gereği şifre belirlenmediğinde kütüphane yalnızca kendi bilgisayarınızdan (`localhost`) açılır; ağdaki diğer cihazların erişimi engellenir. Telefonunuzdan, e-okuyucunuzdan veya Docker üzerinden bağlanmak için iki yoldan biriyle şifre belirleyebilirsiniz:
 
-1. **🗂️ Kart Görünümü:** Kapak görselleri, yazar, kategori etiketleri ve okuma ilerleme çubuğuyla modern vitrin görünümü.
-2. **📋 Liste Görünümü:** Kitap adı, yazar, kategori, ekleme tarihi ve okunan sayfa bilgisini içeren tablo düzeni.
-3. **📊 İstatistik Görünümü:**
-   - Kütüphanenizdeki toplam kitap, favori, yazar ve kategori sayıları.
-   - Kategori dağılım grafikleri ve aylık ekleme trendi.
+1. **Web Arayüzünden (En Kolayı):** `⚙️ Ayarlar > Güvenlik & Telefon` sekmesinden erişim şifresi belirleyip kaydedin.
+2. **`.env` Dosyasından:**
+   ```env
+   ACCESS_PASSWORD=belirleyeceginiz_guclu_parola
+   ```
 
-### Verimlilik & Dışa Aktarım Araçları
-* **Derin Metin Arama (FTS5):** Tüm kitapların sayfa içeriklerinde kelime araması yapıp doğrudan eşleşen sayfaya atlayabilirsiniz.
-* **PDF Boyut Optimizasyonu & Mükerrer Tarama:** Büyük PDF'leri yerel olarak sıkıştırabilir ve yinelenen kitapları tek pencereden temizleyebilirsiniz.
-* **QR Kod ile Telefona Aktarım & OPDS:** Okuduğunuz kitabı ve sayfayı yerel ağdaki (Wi-Fi) telefonunuza QR kod ile aktarabilir veya OPDS e-kitap okuyucularla bağlanabilirsiniz.
-* **PKM & Tam Yedek Dışa Aktarma:** Kitap notlarınızı **Obsidian (.md)**, **Anki (.tsv)** veya **BibTeX (.bib)** formatında; tüm kütüphanenizi ise tek tıkla taşınabilir ZIP yedeği olarak dışa aktarabilirsiniz.
+Hatalı giriş denemelerine karşı yerleşik **Brute-Force koruması** aktiftir (`5` hatalı denemede IP adresi `10` dakika kilitlenir).
 
----
-
-<a name="8-ayarlar-güvenlik-ve-şifre-koruması"></a>
-## 8. Ayarlar, Güvenlik ve Şifre Koruması
-
-### Şifre Koruması (Uzak Erişim & Ağ Güvenliği)
-Kütüphanenizi evinizdeki yerel ağa (Wi-Fi), bir sunucuya veya Docker ortamına kurduğunuzda yabancıların kütüphanenize erişmesini engellemek için şifre koruması mevcuttur:
-
-`.env` dosyasını açın:
-```env
-ACCESS_PASSWORD=belirleyeceginiz_guclu_bir_sifre
-```
-* Şifre belirlendiğinde kütüphaneye ilk girişte şık bir kilit ekranı açılır.
-* Hatalı şifre denemelerine karşı yerleşik **Brute-Force (Kaba Kuvvet) koruması** bulunur (5 hatalı denemede IP adresi 10 dakika kilitlenir).
-
-### Ayarlar Menüsü Parametreleri
-Arayüzdeki ⚙️ **Ayarlar** panelinden şunları özelleştirebilirsiniz:
-* **Maksimum Analiz Sayfası:** Kitap eklenirken taranacak sayfa adedi (varsayılan: 10 sayfa).
-* **OCR Tarama Sayfası:** Resim PDF'lerinde OCR yapılacak sayfa sayısı (varsayılan: 20 sayfa).
-* **Görsel Kalitesi & Boyutu:** Kapak çıkarma işlemlerindeki çözünürlük parametreleri.
+### Analiz ve Görsel Parametreleri
+⚙️ **Ayarlar** panelinden analizde taranacak maksimum sayfa adedini *(varsayılan: `20` sayfa)*, OCR sayfa sınırını *(varsayılan: `20` sayfa)* ve kapak/görsel çözünürlük kalitesini dilediğiniz gibi özelleştirebilirsiniz.
 
 ---
 
-<a name="9-sıkça-sorulan-sorular-ve-sorun-giderme"></a>
+<a id="9-sıkça-sorulan-sorular-ve-sorun-giderme"></a>
 ## 9. Sıkça Sorulan Sorular ve Sorun Giderme
 
-#### S: `BASLAT.bat` çalıştırdığımda "Python sisteminizde bulunamadı" diyor.
-**C:** Bilgisayarınızda Python yüklü değildir veya PATH ortam değişkenine eklenmemiştir. [python.org/downloads](https://www.python.org/downloads/) adresinden Python'ı indirin, kurulum ekranının altındaki **"Add python.exe to PATH"** kutucuğunu işaretleyerek kurun ve `BASLAT.bat` dosyasını yeniden çalıştırın.
+#### S: `BASLAT.bat` çalıştırdığımda "Python 3.10 veya üzeri bulunamadı" hatası alıyorum.
+**C:** Bilgisayarınızda Python 3.10+ kurulu değildir veya `PATH` ortam değişkenine eklenmemiştir. [python.org/downloads](https://www.python.org/downloads/) adresinden güncel Python sürümünü indirin, kurulum ekranının en altındaki **`[X] Add python.exe to PATH`** kutucuğunu işaretleyerek kurun ve `BASLAT.bat` dosyasını yeniden çalıştırın.
+
+#### S: Telefonumdan QR kodu okuttuğumda `403` veya erişim uyarısı görüyorum.
+**C:** Güvenlik nedeniyle şifresiz kütüphaneye yalnızca `localhost` erişebilir. Bilgisayarınızdaki arayüzden **⚙️ Ayarlar > Güvenlik & Telefon** bölümüne gidip bir erişim şifresi belirlediğiniz anda telefon ve OPDS bağlantıları aktif olur.
 
 #### S: Gemini API ile analiz yaparken hata alıyorum.
-**C:** 
-1. `config.json` veya Ayarlar menüsünden API anahtarınızın başında/sonunda boşluk olmadan doğru girildiğinden emin olun.
-2. Google AI Studio hesabınızda API anahtarınızın aktif olduğunu teyit edin.
-3. Model adı olarak varsayılan olan `gemini-3.5-flash-lite` (veya kademeli zincirdeki güncel Gemini modellerinden biri) seçili olduğundan emin olun.
+**C:** API anahtarınızın başında/sonunda boşluk olmadan girildiğini ve Google AI Studio'da aktif olduğunu kontrol edin. **Gemini Cascade Modu** açık olduğunda geçici model yoğunlukları otomatik olarak yedek modellerle aşılır.
 
-#### S: Telegram doğrulama kodu SMS ile gelmiyor.
-**C:** Telegram güvenlik gereği oturum açma kodlarını normal SMS yerine doğrudan telefonunuzda veya bilgisayarınızda açık olan **Telegram uygulaması içindeki resmi Telegram bildirim sohbetine** gönderir. Telegram uygulamanızı kontrol edin.
+#### S: Telegram doğrulama kodu SMS olarak gelmiyor.
+**C:** Telegram, giriş kodlarını SMS yerine telefonunuzda veya bilgisayarınızda açık olan **Telegram uygulamasının içindeki resmi Telegram bildirim sohbetine** gönderir.
 
-#### S: Kütüphaneyi başka bir bilgisayara nasıl taşırım?
-**C:** Dijital Kütüphane taşınabilir (portable) mimaridedir. Proje klasörünü olduğu gibi yeni bilgisayara kopyalayıp `BASLAT.bat` çalıştırmanız yeterlidir. Tüm veri tabanınız ve kitaplarınız `veriler/` klasöründe eksiksiz korunur.
-
-#### S: Sayfa kaydırınca araç çubuğu veya menü bozulur mu?
-**C:** Hayır; kütüphane tüm ekran boyutlarına (4K monitörlerden dizüstü bilgisayarlara ve tabletlere kadar) tam duyarlı (responsive) olarak optimize edilmiştir.
+#### S: Kütüphanemi başka bir bilgisayara nasıl taşırım?
+**C:** Uygulama tamamen taşınabilir (*portable*) yapıdadır. Proje klasörünü (`veriler/` diziniyle birlikte) yeni bilgisayara kopyalayıp `BASLAT.bat` veya `./baslat.sh` çalıştırmanız ya da Ayarlar'dan aldığınız **Tam ZIP Yedeğini** geri yüklemeniz yeterlidir.

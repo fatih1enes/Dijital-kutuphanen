@@ -225,18 +225,37 @@ def is_safe_tesseract_executable(cmd_path: str) -> bool:
 
 
 def configure_tesseract_from_config(config: dict) -> str:
-    """Configure Tesseract OCR command from config if specified, with Windows auto-detection."""
+    """Configure Tesseract OCR command from config if specified, with cross-platform auto-detection."""
+    import shutil
+
     import pytesseract
 
     tess_cmd = str(config.get("tesseract_cmd") or "").strip()
     if tess_cmd and not is_safe_tesseract_executable(tess_cmd):
         tess_cmd = ""
 
-    # Windows auto-detection if not explicitly set
-    if not tess_cmd and os.name == "nt":
-        default_cmd = r"C:\Program Files\Tesseract-OCR\tesseract.exe"
-        if os.path.exists(default_cmd):
-            tess_cmd = default_cmd
+    # Auto-detect common installation paths when not explicitly set and not on PATH
+    if not tess_cmd and not shutil.which("tesseract"):
+        if os.name == "nt":
+            candidates = [
+                r"C:\Program Files\Tesseract-OCR\tesseract.exe",
+                r"C:\Program Files (x86)\Tesseract-OCR\tesseract.exe",
+            ]
+            local_app_data = os.environ.get("LOCALAPPDATA", "").strip()
+            if local_app_data:
+                candidates.append(
+                    os.path.join(local_app_data, "Programs", "Tesseract-OCR", "tesseract.exe")
+                )
+        else:
+            candidates = [
+                "/opt/homebrew/bin/tesseract",
+                "/usr/local/bin/tesseract",
+                "/usr/bin/tesseract",
+            ]
+        for cand in candidates:
+            if os.path.isfile(cand):
+                tess_cmd = cand
+                break
 
     if tess_cmd and os.path.isfile(tess_cmd):
         pytesseract.pytesseract.tesseract_cmd = tess_cmd

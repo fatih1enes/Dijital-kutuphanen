@@ -1,11 +1,11 @@
 {
     "schema_version": 2,
-    "commit": "b0cc43ba6ad3871f2f40c2cf1ddc91a2ea4a3503",
-    "indexed_at": "2026-11-30T18:26:12Z",
+    "commit": "ec40eef85ad9dbb8a2571b2593e2b3334cf221bf",
+    "indexed_at": "2026-11-30T18:46:34Z",
     "project": "C-Users-fatih-Desktop-dijital-kc3bctc3bcphane-Kopya-Kopya-2",
-    "nodes": 2882,
-    "edges": 11301,
-    "original_size": 18939904,
-    "compressed_size": 3502102,
-    "compression_level": 3
+    "nodes": 2893,
+    "edges": 11318,
+    "original_size": 13565952,
+    "compressed_size": 2803232,
+    "compression_level": 9
 }

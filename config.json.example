@@ -1,8 +1,20 @@
 {
-  "max_pages": 15,
+  "max_pages": 20,
   "ocr_pages": 20,
   "vision_pages": 20,
   "vision_max_image_dim": 1200,
   "vision_jpeg_quality": 82,
-  "tesseract_cmd": ""
+  "tesseract_cmd": "",
+  "ai_provider": "gemini",
+  "ai_api_key": "",
+  "ai_base_url": "",
+  "gemini_model": "gemini-3.5-flash-lite",
+  "ollama_model": "",
+  "lmstudio_model": "",
+  "ai_max_chars": 50000,
+  "google_search_grounding": false,
+  "gemini_cascade_mode": true,
+  "watchfolder_enabled": false,
+  "watchfolder_path": "",
+  "watchfolder_interval": 5
 }

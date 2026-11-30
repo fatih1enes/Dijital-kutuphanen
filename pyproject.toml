@@ -5,17 +5,31 @@ build-backend = "setuptools.build_meta"
 [project]
 name = "dijital-kutuphane"
 version = "1.0.0"
-description = "AI-powered digital library management system with FastAPI"
+description = "Local-first, AI-powered personal digital library and research workspace built with FastAPI and SQLite FTS5"
 readme = "README.md"
 requires-python = ">=3.10"
 license = {text = "MIT"}
 authors = [
     {name = "Fatih"}
 ]
-keywords = ["digital-library", "fastapi", "ai", "pdf", "gemini"]
+keywords = [
+    "digital-library",
+    "ebook-reader",
+    "pdf",
+    "epub",
+    "fastapi",
+    "sqlite-fts5",
+    "gemini",
+    "ollama",
+    "opds",
+    "spaced-repetition",
+    "tts",
+    "ocr",
+]
 classifiers = [
     "Development Status :: 5 - Production/Stable",
     "Intended Audience :: End Users/Desktop",
+    "Intended Audience :: Science/Research",
     "Intended Audience :: Developers",
     "License :: OSI Approved :: MIT License",
     "Operating System :: OS Independent",
@@ -25,6 +39,7 @@ classifiers = [
     "Programming Language :: Python :: 3.12",
     "Programming Language :: Python :: 3.13",
     "Framework :: FastAPI",
+    "Topic :: Education",
     "Topic :: Office/Business",
     "Topic :: Text Processing",
 ]
@@ -60,7 +75,7 @@ dependencies = [
 [project.optional-dependencies]
 dev = [
     "black>=24.0.0",
-    "ruff>=0.1.0",
+    "ruff>=0.4.0",
     "mypy>=1.8.0",
     "pytest>=8.0.0",
     "pytest-cov>=4.0.0",
@@ -74,13 +89,13 @@ desktop = [
 ]
 
 [project.urls]
-Homepage = "https://github.com/fatih-es/dijital-kutuphane"
-Repository = "https://github.com/fatih-es/dijital-kutuphane"
-Issues = "https://github.com/fatih-es/dijital-kutuphane/issues"
+Homepage = "https://github.com/fatih1enes/Dijital-D-t-phanen"
+Repository = "https://github.com/fatih1enes/Dijital-D-t-phanen"
+Issues = "https://github.com/fatih1enes/Dijital-D-t-phanen/issues"
 
 [tool.black]
 line-length = 100
-target-version = ['py310', 'py311', 'py312']
+target-version = ['py310', 'py311', 'py312', 'py313']
 include = '\.pyi?$'
 extend-exclude = '''
 /(
@@ -137,4 +152,3 @@ addopts = "-v --tb=short"
 
 [tool.setuptools.packages.find]
 include = ["app*"]
-

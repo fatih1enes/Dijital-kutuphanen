@@ -66,7 +66,11 @@ def _get_or_create_session_secret() -> str:
     import logging
 
     raw = os.environ.get("SESSION_SECRET", "").strip()
-    if raw and raw != "change-this-in-production":
+    insecure_placeholders = {
+        "change-this-in-production",
+        "guclu_rastgele_session_gizli_anahtari_32_karakter",
+    }
+    if raw and raw not in insecure_placeholders:
         return raw
     secret_file = os.path.join(DATA_DIR, ".session_secret")
     if os.path.exists(secret_file):

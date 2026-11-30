@@ -6,8 +6,6 @@ ensuring that user data in veriler/ and configurations are fully persistent.
 """
 
 import os
-import sys
-from PyInstaller.utils.hooks import collect_data_files, collect_submodules
 
 block_cipher = None
 
@@ -34,41 +32,60 @@ hidden_imports = [
     "fastapi_cache.backends.inmemory",
     "jinja2",
     "itsdangerous",
+    "dotenv",
+    "httpx",
     # Database & async
     "aiosqlite",
     "sqlite3",
-    # Document & PDF parsing
+    # Document, PDF, EPUB & TTS processing
     "pdfplumber",
     "pdf2image",
     "PIL",
     "pytesseract",
     "pypdfium2",
     "defusedxml",
+    "edge_tts",
     # AI Providers
     "google.genai",
     "openai",
     # Telegram & Networking
     "telethon",
     "cryptg",
-    "python-multipart",
-    # Internal application routers & services
+    "multipart",
+    # Internal application core, routers & services
+    "app.ai_router",
+    "app.durable_queue",
+    "app.event_bus",
+    "app.repositories.document_repository",
     "app.routers.auth",
     "app.routers.books",
     "app.routers.chat",
     "app.routers.collections",
+    "app.routers.debate",
+    "app.routers.opds",
     "app.routers.settings",
+    "app.routers.srs",
     "app.routers.tasks",
     "app.routers.telegram",
-    "app.routers.opds",
-    "app.routers.debate",
-    "app.services.pkm_exporter",
-    "app.event_bus",
-    "app.durable_queue",
+    "app.routers.tts",
+    "app.services.ai_service",
+    "app.services.cascade_manager",
     "app.services.chunking_service",
+    "app.services.fsrs_service",
+    "app.services.handoff_service",
     "app.services.hybrid_search",
     "app.services.knowledge_graph",
     "app.services.multi_agent_debate",
+    "app.services.ocr_layer_service",
+    "app.services.pdf_compressor",
+    "app.services.pkm_exporter",
     "app.services.serendipity_engine",
+    "app.services.session_manager",
+    "app.services.smart_collections",
+    "app.services.telegram_service",
+    "app.services.toc_service",
+    "app.services.tts_service",
+    "app.services.watchfolder_service",
     "webview",
     "pystray",
 ]
@@ -78,6 +95,7 @@ datas = [
     ("templates", "templates"),
     ("static", "static"),
     (".env.example", "."),
+    ("config.json.example", "."),
 ]
 
 a = Analysis(
@@ -108,7 +126,7 @@ exe = EXE(
     bootloader_ignore_signals=False,
     strip=False,
     upx=True,
-    console=True,  # Set to True for initial release to allow viewing logs and server status
+    console=True,
     disable_windowed_traceback=False,
     argv_emulation=False,
     target_arch=None,

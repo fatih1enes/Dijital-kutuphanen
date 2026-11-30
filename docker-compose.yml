@@ -3,13 +3,15 @@ services:
     build: .
     container_name: dijital-kutuphane
     ports:
-      - "8000:8000"
+      - "${PORT:-8000}:8000"
     volumes:
       - ./veriler:/app/veriler
     env_file:
-      - .env
+      - path: .env
+        required: false
     environment:
-      # Container dış ağa açıldığı için .env içinde ACCESS_PASSWORD tanımlanmalıdır!
+      # ÖNEMLİ: Docker ağ köprüsü dış erişim sayıldığı için .env dosyasında
+      # veya ortam değişkeni olarak güçlü bir ACCESS_PASSWORD tanımlayın!
       - HOST=0.0.0.0
       - PORT=8000
       - AUTO_OPEN_BROWSER=False
