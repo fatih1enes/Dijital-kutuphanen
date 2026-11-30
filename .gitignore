@@ -48,7 +48,9 @@ build/
 dist/
 *.egg-info/
 
-# Editor and OS metadata
+# Editor, AI Agent, and OS metadata
+.agents/
+.codebase-memory/
 .vscode/
 .idea/
 .DS_Store
