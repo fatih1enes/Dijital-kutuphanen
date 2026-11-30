@@ -41,7 +41,6 @@ PDF, EPUB ve TXT arşivlerinizi kendi bilgisayarınızda veya sunucunuzda saklar
 - **Doğrulanabilir Kanıt Balonlu Sohbet (True SSE Streaming):** Kitap içi AI asistanında kelime kelime canlı yanıt akışı ve her bilginin hangi sayfadan alındığını gösteren tıklanabilir sayfa referans balonları.
 - **5 Kademeli Gemini Cascade Motoru:** Modeller (`gemini-3.8-flash` → `3.7-flash` → `3.6-flash` → `3.5-flash` → `3.5-flash-lite`) arasında anlık RPM/TPM/RPD takibi ve HTTP 429 kota aşımlarında otomatik geçiş.
 - **FSRS v5 Aktif Hatırlama Stüdyosu:** Kitap içi vurgu ve notlardan *Free Spaced Repetition Scheduler (FSRS v5)* algoritmasıyla kişiselleştirilmiş hafıza kartları ve günlük tekrar stüdyosu.
-- **Bilgi Grafiği, Çoklu Ajan Münazarası & Keşif:** Kavram ilişkileri haritası (`knowledge_graph`), eserler arası çoklu ajan tartışma akışı (`multi_agent_debate`) ve tesadüfi keşif motoru (`serendipity_engine`).
 - **Tek Geçişli Kataloglama & Anında Erişim:** Yüklenen eserlerden başlık, yazar, 16 standart kategori, anahtar kavramlar, kapak görseli ve akademik özet üretimi; kitap menüde anında açılabilirken arka planda sessiz FTS5 indeksleme.
 
 ### 3. Cihazlar Arası Ekosistem ve Çevrimdışı Önbellek
@@ -56,6 +55,12 @@ PDF, EPUB ve TXT arşivlerinizi kendi bilgisayarınızda veya sunucunuzda saklar
 - **Artımlı Telegram Senkronizasyonu:** Telethon aracılığıyla *Kaydedilen Mesajlar* veya seçili kanallardan yalnızca son senkronizasyondan sonra eklenen yeni kitapları indirme.
 - **Mükerrer Eser Avcısı & PDF Optimize Edici:** SHA-256 dosya özeti ve başlık/yazar benzerliği ile çift kopya tespiti; büyük PDF'ler için yerel sıkıştırma.
 - **Taşınabilir Yedekleme & PKM Entegrasyonu:** Veritabanı, ayarlar ve kitaplar için tek tıkla tam ZIP yedeği; notları **Obsidian** (`.md`), **Anki** (`.tsv`) ve **BibTeX** (`.bib`) formatlarında dışa aktarma.
+
+### Deneysel API
+Aşağıdaki arka uç modülleri REST uç noktaları (`/docs` OpenAPI arayüzü) olarak kod tabanında yer almakta olup web arayüzüne henüz bağlanmamıştır:
+- **Bilgi Grafiği (`knowledge_graph` — `/api/graph/*`):** SQLite özyinelemeli CTE tabanlı varlık ve kavram ilişkileri sorgulama uç noktaları.
+- **Çoklu Ajan Münazarası (`multi_agent_debate` — `/api/debate`):** İki veya daha fazla eseri sayfa referanslarıyla karşılaştıran diyalektik tartışma uç noktası.
+- **Keşif Motoru (`serendipity_engine` — `/api/books/{file_hash}/serendipity`):** Seçili metinle kütüphanedeki diğer eserler ve notlar arasındaki bağlantıları bulan uç nokta.
 
 ---
 
@@ -225,7 +230,7 @@ flowchart TD
     subgraph Intelligence["Hibrit Zeka ve Tam Metin RAG Katmanı"]
         CASCADE["Gemini Cascade (5 Kademeli Model Zinciri + 429 Toleransı)"]
         LOCAL_LLM["Yerel LLM (Ollama / LM Studio — OpenAI Uyumlu)"]
-        SEARCH_RAG["SQLite FTS5 BM25 Arama, Kanıtlı RAG, Bilgi Grafiği ve Münazara"]
+        SEARCH_RAG["SQLite FTS5 BM25 Arama ve Kanıtlı RAG"]
     end
 
     subgraph Storage["Yerel Kalıcı Depolama (veriler/)"]
@@ -361,6 +366,11 @@ pytest -v tests/
 - **FSRS v5 Active Recall Studio**: Spaced-repetition flashcards generated directly from your book highlights and annotations using the *Free Spaced Repetition Scheduler (FSRS v5)* algorithm.
 - **Cross-Device & Offline Ecosystem**: Standard **OPDS 1.2** catalog feed (`/opds`) for KOReader, Moon+ Reader, and Apple Books; instant **QR-Code Mobile Handoff**; plain browser-side **IndexedDB offline book cache** + installable PWA; optional **PyWebView + Pystray** native desktop shell.
 - **Automation, Hygiene & PKM**: Crash-resilient `DurableTaskQueue` with live WebSocket operations center (`/ws`), Watchfolder auto-import, incremental Telethon Telegram sync, SHA-256 duplicate book hunter, local PDF compression, one-click portable ZIP backups, and **Obsidian (`.md`) / Anki (`.tsv`) / BibTeX (`.bib`)** exports.
+
+### Experimental API
+
+The following backend services are exposed as REST endpoints (`/docs`) with test coverage, but are not yet wired into the web UI:
+- **Knowledge Graph (`knowledge_graph` — `/api/graph/*`)**, **Multi-Agent Debate (`multi_agent_debate` — `/api/debate`)**, and **Serendipity Engine (`serendipity_engine` — `/api/books/{file_hash}/serendipity`)**.
 
 ### Quick Start
 
