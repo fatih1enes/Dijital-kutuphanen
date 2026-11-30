@@ -1,6 +1,6 @@
 #!/usr/bin/env bash
 # ================================================================
-#                    DİJİTAL KÜTÜPHANE (macOS & Linux)
+#                 DİJİTAL KÜTÜPHANE (macOS & Linux)
 # ================================================================
 
 set -e
@@ -8,32 +8,48 @@ set -e
 SCRIPT_DIR="$(cd "$(dirname "${BASH_SOURCE[0]}")" && pwd)"
 cd "$SCRIPT_DIR"
 
+# macOS Homebrew ikili dizinlerini PATH'e ekle (Finder / GUI başlatmaları için)
+for brew_dir in /opt/homebrew/bin /usr/local/bin; do
+    if [ -d "$brew_dir" ] && [[ ":$PATH:" != *":$brew_dir:"* ]]; then
+        export PATH="$brew_dir:$PATH"
+    fi
+done
+
 echo "================================================================"
-echo "                    DIJITAL KUTUPHANE"
+echo "                    DİJİTAL KÜTÜPHANE"
 echo "================================================================"
 echo ""
 
-# 1. Python 3 Kontrolü
+# 1. Python 3.10+ Kontrolü
 PYTHON_BIN=""
-if command -v python3 >/dev/null 2>&1; then
-    PYTHON_BIN="python3"
-elif command -v python >/dev/null 2>&1; then
-    PYTHON_BIN="python"
-else
-    echo "[HATA] Python 3 sisteminizde bulunamadı!"
-    echo "macOS için: brew install python"
-    echo "veya https://www.python.org/downloads/ adresinden yükleyebilirsiniz."
+for candidate in python3 python; do
+    if command -v "$candidate" >/dev/null 2>&1; then
+        if "$candidate" -c "import sys; sys.exit(0 if sys.version_info >= (3, 10) else 1)" 2>/dev/null; then
+            PYTHON_BIN="$candidate"
+            break
+        fi
+    fi
+done
+
+if [ -z "$PYTHON_BIN" ]; then
+    echo "[HATA] Python 3.10 veya üzeri sisteminizde bulunamadı!"
+    echo "  • macOS (Homebrew):  brew install python"
+    echo "  • Ubuntu / Debian:   sudo apt update && sudo apt install -y python3 python3-venv python3-pip"
+    echo "  • Fedora / RHEL:     sudo dnf install -y python3 python3-pip"
+    echo "  • Resmi İndirme:     https://www.python.org/downloads/"
     exit 1
 fi
 
-# 2. .env Dosyası Kontrolü (Yoksa güvenli varsayılanlarla üret)
+# 2. .env Dosyası Kontrolü (Yoksa güvenli kriptografik varsayılanlarla üret)
 if [ ! -f "$SCRIPT_DIR/.env" ]; then
-    echo "[BİLGİ] İlk çalıştırma tespit edildi. .env yapılandırması oluşturuluyor..."
-    RND_SECRET=$(python3 -c "import secrets; print(secrets.token_hex(32))" 2>/dev/null || date +%s | shasum -a 256 | head -c 64)
+    echo "[BİLGİ] İlk çalıştırma tespit edildi. Güvenli .env yapılandırması oluşturuluyor..."
+    RND_SECRET=$("$PYTHON_BIN" -c "import secrets; print(secrets.token_hex(32))" 2>/dev/null || date +%s | shasum -a 256 | head -c 64)
     cat <<EOF > "$SCRIPT_DIR/.env"
 # Dijital Kütüphane Ortam Değişkenleri
+PORT=8000
+HOST=0.0.0.0
 AUTO_OPEN_BROWSER=True
-ALLOWED_ORIGINS=http://127.0.0.1:8000,http://localhost:8000
+ALLOWED_ORIGINS=http://127.0.0.1:8000,http://localhost:8000,http://[::1]:8000
 MAX_UPLOAD_MB=250
 ACCESS_PASSWORD=
 COOKIE_SECURE=0
@@ -43,28 +59,35 @@ fi
 
 # 3. Sanal Ortam (venv) Kurulumu ve Kontrolü
 VENV_DIR="$HOME/.dijital_kutuphane_venv"
-if [ -d "$SCRIPT_DIR/.venv" ]; then
+if [ -x "$SCRIPT_DIR/.venv/bin/python" ]; then
     VENV_DIR="$SCRIPT_DIR/.venv"
 fi
 
-if [ ! -f "$VENV_DIR/bin/activate" ]; then
+if [ ! -x "$VENV_DIR/bin/python" ]; then
     echo "[1/3] İlk kurulum tespit edildi. Sanal ortam oluşturuluyor: $VENV_DIR"
-    "$PYTHON_BIN" -m venv "$VENV_DIR"
+    if ! "$PYTHON_BIN" -m venv "$VENV_DIR"; then
+        rm -rf "$VENV_DIR"
+        echo ""
+        echo "[HATA] Sanal ortam (venv) oluşturulamadı!"
+        echo "Ubuntu/Debian kullanıyorsanız 'python3-venv' paketini yükleyip tekrar deneyin:"
+        echo "  sudo apt update && sudo apt install -y python3-venv"
+        exit 1
+    fi
     echo "[2/3] Bağımlılıklar yükleniyor (requirements.txt)..."
-    "$VENV_DIR/bin/pip" install --upgrade pip >/dev/null 2>&1
-    "$VENV_DIR/bin/pip" install -r "$SCRIPT_DIR/requirements.txt"
+    "$VENV_DIR/bin/python" -m pip install --upgrade pip >/dev/null 2>&1 || true
+    "$VENV_DIR/bin/python" -m pip install -r "$SCRIPT_DIR/requirements.txt"
     echo "[OK] Kurulum başarıyla tamamlandı!"
 else
-    # Eksik paket kontrolü
-    if ! "$VENV_DIR/bin/python" -c "import fastapi, uvicorn, telethon, aiosqlite, google.genai, pdfplumber, pydantic, PIL, pypdfium2, defusedxml, numpy, fastapi_cache" >/dev/null 2>&1; then
+    # Eksik veya yeni eklenen paket kontrolü
+    if ! "$VENV_DIR/bin/python" -c "import fastapi, uvicorn, telethon, aiosqlite, google.genai, openai, pdfplumber, pdf2image, pytesseract, pydantic, PIL, pypdfium2, defusedxml, edge_tts, fastapi_cache, dotenv, httpx, itsdangerous" >/dev/null 2>&1; then
         echo "[GÜNCELLEME] Eksik veya yeni eklenen kütüphaneler tespit edildi. Yükleniyor..."
-        "$VENV_DIR/bin/pip" install -r "$SCRIPT_DIR/requirements.txt"
+        "$VENV_DIR/bin/python" -m pip install -r "$SCRIPT_DIR/requirements.txt"
     fi
 fi
 
 # 4. Uygulamayı Başlat
 echo ""
-echo "[2/2] Dijital Kütüphane başlatılıyor..."
+echo "[3/3] Dijital Kütüphane başlatılıyor..."
 echo "----------------------------------------------------------------"
 echo "Tarayıcınız otomatik açılacaktır: http://localhost:8000"
 echo "Durdurmak için: Ctrl+C"
