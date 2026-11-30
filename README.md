@@ -23,7 +23,7 @@ PDF, EPUB ve TXT arşivlerinizi kendi bilgisayarınızda veya sunucunuzda saklar
 | **%100 Yerel Veri Sahipliği** | Kitaplarınız, kapak görselleriniz, vurgularınız, notlarınız ve SQLite veritabanınız yalnızca yerel `veriler/` dizininde tutulur; üçüncü parti bulut depolamaya veya telemetriye bağımlı değildir. |
 | **Hibrit Yapay Zeka (Bulut + Çevrimdışı)** | İster **Google Gemini Cascade** (ücretsiz katman dostu, 5 kademeli otomatik model yedekleme zinciri) ister **Ollama / LM Studio** (OpenAI uyumlu yerel modeller) ile tamamen çevrimdışı çalışır. |
 | **Sıfır Kota Tüketen Milisaniyelik Arama** | Ağır harici vektör veritabanları yerine Türkçe kök/ek toleranslı **SQLite FTS5 (`unicode61` + BM25)** indeksleme ile sıfır API maliyeti ve sıfır CPU darboğazıyla sayfa bazlı derin arama ve RAG sunar. |
-| **"Kâğıt ve Mürekkep" Editoryal Arayüz** | Koyu SaaS panelleri yerine sıcak kâğıt dokusu, **ChromaGuard™** okuma yüzeyleri ve harici JS framework'ü olmadan 60 FPS GPU kompozitör katmanında çalışan akıcı okuma deneyimi sağlar. |
+| **"Kâğıt ve Mürekkep" Editoryal Arayüz** | Koyu SaaS panelleri yerine sıcak kâğıt dokusu, dört farklı okuma yüzeyi (*Gündüz, Sepya, E-Ink, Gece*) ve harici JS framework'ü olmadan 60 FPS GPU kompozitör katmanında çalışan akıcı okuma deneyimi sağlar. |
 
 ---
 
@@ -31,7 +31,7 @@ PDF, EPUB ve TXT arşivlerinizi kendi bilgisayarınızda veya sunucunuzda saklar
 ## Öne Çıkan Özellikler
 
 ### 1. Okuma, Seslendirme ve Araştırma Çalışma Alanı (Workspace)
-- **ChromaGuard™ Akıllı Okuma Yüzeyleri:** *Gündüz*, *Sepya*, *E-Ink* ve *Gece* modlarıyla uzun süreli okumada göz yorgunluğunu azaltan kontrast dengesi; `O(log N)` sanal sayfa işleme ile yüzlerce sayfalık PDF'lerde 60 FPS kaydırma.
+- **Dört Farklı Okuma Yüzeyi:** *Gündüz*, *Sepya*, *E-Ink* ve *Gece* modlarıyla uzun süreli okumada göz yorgunluğunu azaltan kontrast dengesi; `O(log N)` sanal sayfa işleme ile yüzlerce sayfalık PDF'lerde 60 FPS kaydırma.
 - **Doğal Sinirsel Seslendirme (Neural TTS + 60 FPS Karaoke):** Microsoft `edge-tts` (doğal Türkçe sesler) ile kitapları sesli dinleme ve okunan kelimeyi/cümleyi eşzamanlı vurgulayan canlı karaoke takibi.
 - **Taranmış PDF'ler İçin Görünmez OCR Katmanı:** Salt görüntüden oluşan taranmış PDF sayfalarını `pypdfium2` + **Tesseract OCR (`tur` + `eng`)** ile işleyerek piksel hizalı, seçilebilir ve aranabilir görünmez metin katmanı üretimi.
 - **Zengin EPUB & PDF Araçları:** EPUB içi etkileşimli dipnot önizleme balonları, gömülü görsel büyütme, editoryal `Aa` tipografi ayarları, görsel sayfa şeridi (*Filmstrip*), yer imleri, otomatik İçindekiler (*TOC*) ve PDF sayfa sapması (*offset*) çözümleme.
@@ -44,10 +44,10 @@ PDF, EPUB ve TXT arşivlerinizi kendi bilgisayarınızda veya sunucunuzda saklar
 - **Bilgi Grafiği, Çoklu Ajan Münazarası & Keşif:** Kavram ilişkileri haritası (`knowledge_graph`), eserler arası çoklu ajan tartışma akışı (`multi_agent_debate`) ve tesadüfi keşif motoru (`serendipity_engine`).
 - **Tek Geçişli Kataloglama & Anında Erişim:** Yüklenen eserlerden başlık, yazar, 16 standart kategori, anahtar kavramlar, kapak görseli ve akademik özet üretimi; kitap menüde anında açılabilirken arka planda sessiz FTS5 indeksleme.
 
-### 3. Cihazlar Arası Ekosistem ve Çevrimdışı Kasa
+### 3. Cihazlar Arası Ekosistem ve Çevrimdışı Önbellek
 - **OPDS 1.2 Kablosuz Katalog (`/opds`):** KOReader, Moon+ Reader, Apple Books ve uyumlu tüm e-kitap okuyucular için standart kablosuz katalog beslemesi.
 - **QR Kod ile Mobil Handoff:** Bilgisayarda okuduğunuz kitabın tam sayfa konumunu dinamik QR kod ile aynı Wi-Fi ağındaki telefonunuza aktarıp kesintisiz devam etme.
-- **Çevrimdışı Okuma Kasası (IndexedDB Offline Vault) & PWA:** Seçilen kitapları tarayıcının yerel kasasına kaydederek internet veya sunucu erişimi yokken bile okuma ve ilerleme takibi; yüklenebilir PWA (`static/sw.js`).
+- **Tarayıcı İçi Çevrimdışı Önbellek (`IndexedDB`) & PWA:** Seçilen kitapları ve katalog listesini şifreleme olmadan tarayıcının yerel `IndexedDB` deposunda önbelleğe alarak sunucu veya internet bağlantısı yokken de okuma ve ilerleme takibi sağlar; yüklenebilir PWA (`static/sw.js`).
 - **Yerel Masaüstü Uygulaması Kabuğu:** İsteğe bağlı **PyWebView + Pystray** desteğiyle sistem tepsisine yerleşen bağımsız masaüstü penceresi (`desktop_shell.py`).
 
 ### 4. Otomasyon, Arşiv Sağlığı ve PKM Dışa Aktarma
@@ -202,7 +202,7 @@ Tüm ortam değişkenleri [`.env.example`](.env.example) dosyasında belgelenmi�
 flowchart TD
     subgraph Clients["İstemciler ve Erişim Yüzeyleri"]
         WEB["Editoryal Web Arayüzü ve PWA (Kâğıt ve Mürekkep)"]
-        VAULT["IndexedDB Çevrimdışı Kasa (Offline Vault)"]
+        VAULT["Tarayıcı İçi Çevrimdışı Önbellek (IndexedDB)"]
         DESKTOP["Masaüstü Kabuğu (PyWebView + Pystray)"]
         OPDS_CLIENTS["E-Okuyucular (KOReader, Moon+ Reader, Apple Books)"]
         MOBILE_QR["Mobil Cihazlar (QR Kod Handoff)"]
@@ -217,7 +217,7 @@ flowchart TD
 
     subgraph CoreServices["Çekirdek Servisler ve Dayanıklı Kuyruk"]
         QUEUE["DurableTaskQueue + Dead-Letter Queue + Event Bus"]
-        WORKSPACE["ChromaGuard™ Okuyucu, FSRS v5 Stüdyosu ve Sinirsel TTS"]
+        WORKSPACE["Okuma Yüzeyleri, FSRS v5 Stüdyosu ve Sinirsel TTS"]
         DOC_PROC["Belge ve Görünmez OCR Motoru (pypdfium2, pdfplumber, Tesseract)"]
         AUTOMATION["Watchfolder, Telegram Sync, Mükerrer Avcısı, PDF Sıkıştırma, PKM"]
     end
@@ -354,12 +354,12 @@ pytest -v tests/
 
 ### Key Capabilities
 
-- **ChromaGuard™ Reading Surface & 60 FPS Virtual Reader**: *Day*, *Sepia*, *E-Ink*, and *Night* reading surfaces; `O(log N)` virtual page culling; rich EPUB typography with interactive footnote popovers; visual thumbnail filmstrip, bookmarks, automatic PDF TOC extraction, and page-offset resolution.
+- **Adaptive Reading Surfaces & 60 FPS Virtual Reader**: *Day*, *Sepia*, *E-Ink*, and *Night* reading modes; `O(log N)` virtual page culling; rich EPUB typography with interactive footnote popovers; visual thumbnail filmstrip, bookmarks, automatic PDF TOC extraction, and page-offset resolution.
 - **Natural Neural TTS + Live Karaoke**: Built-in Microsoft `edge-tts` narration with synchronized word- and sentence-level karaoke highlighting.
 - **Invisible OCR Layer for Scanned PDFs**: Word-level bounding-box OCR (`pypdfium2` + Tesseract `tur` + `eng`) turning image-only scanned PDFs into selectable, searchable documents.
 - **Zero-Quota FTS5 BM25 RAG & Verifiable Citations**: Fast page-level lexical search (`SQLite FTS5 unicode61`) paired with **Google Gemini Cascade** (5-tier model fallback chain with rate-limit recovery) or fully offline **Ollama / LM Studio** models, real SSE token streaming, and clickable page citation badges.
 - **FSRS v5 Active Recall Studio**: Spaced-repetition flashcards generated directly from your book highlights and annotations using the *Free Spaced Repetition Scheduler (FSRS v5)* algorithm.
-- **Cross-Device & Offline Ecosystem**: Standard **OPDS 1.2** catalog feed (`/opds`) for KOReader, Moon+ Reader, and Apple Books; instant **QR-Code Mobile Handoff**; browser **IndexedDB Offline Vault** + installable PWA; optional **PyWebView + Pystray** native desktop shell.
+- **Cross-Device & Offline Ecosystem**: Standard **OPDS 1.2** catalog feed (`/opds`) for KOReader, Moon+ Reader, and Apple Books; instant **QR-Code Mobile Handoff**; plain browser-side **IndexedDB offline book cache** + installable PWA; optional **PyWebView + Pystray** native desktop shell.
 - **Automation, Hygiene & PKM**: Crash-resilient `DurableTaskQueue` with live WebSocket operations center (`/ws`), Watchfolder auto-import, incremental Telethon Telegram sync, SHA-256 duplicate book hunter, local PDF compression, one-click portable ZIP backups, and **Obsidian (`.md`) / Anki (`.tsv`) / BibTeX (`.bib`)** exports.
 
 ### Quick Start
