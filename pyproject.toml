@@ -89,9 +89,9 @@ desktop = [
 ]
 
 [project.urls]
-Homepage = "https://github.com/fatih1enes/Dijital-D-t-phanen"
-Repository = "https://github.com/fatih1enes/Dijital-D-t-phanen"
-Issues = "https://github.com/fatih1enes/Dijital-D-t-phanen/issues"
+Homepage = "https://github.com/fatih1enes/Dijital-kutuphanen"
+Repository = "https://github.com/fatih1enes/Dijital-kutuphanen"
+Issues = "https://github.com/fatih1enes/Dijital-kutuphanen/issues"
 
 [tool.black]
 line-length = 100

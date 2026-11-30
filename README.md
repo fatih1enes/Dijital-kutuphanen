@@ -1,7 +1,7 @@
 # Dijital Kütüphane
 
-[![CI](https://github.com/fatih1enes/Dijital-D-t-phanen/actions/workflows/ci.yml/badge.svg)](.github/workflows/ci.yml)
-[![Docker](https://github.com/fatih1enes/Dijital-D-t-phanen/actions/workflows/docker.yml/badge.svg)](.github/workflows/docker.yml)
+[![CI](https://github.com/fatih1enes/Dijital-kutuphanen/actions/workflows/ci.yml/badge.svg)](.github/workflows/ci.yml)
+[![Docker](https://github.com/fatih1enes/Dijital-kutuphanen/actions/workflows/docker.yml/badge.svg)](.github/workflows/docker.yml)
 [![License: MIT](https://img.shields.io/badge/License-MIT-blue.svg)](LICENSE)
 [![Python](https://img.shields.io/badge/Python-3.10%20%7C%203.11%20%7C%203.12%20%7C%203.13-3776AB.svg?logo=python&logoColor=white)](https://www.python.org/)
 [![FastAPI](https://img.shields.io/badge/FastAPI-0.115%2B-009688.svg?logo=fastapi&logoColor=white)](https://fastapi.tiangolo.com/)
@@ -132,8 +132,8 @@ Sunucu hazır olduğunda `http://localhost:8000` adresinden erişebilirsiniz (`/
 ### Seçenek 3: Standart Manuel Python Kurulumu
 
 ```bash
-git clone https://github.com/fatih1enes/Dijital-D-t-phanen.git
-cd Dijital-D-t-phanen
+git clone https://github.com/fatih1enes/Dijital-kutuphanen.git
+cd Dijital-kutuphanen
 
 python3 -m venv .venv
 source .venv/bin/activate          # Windows (CMD): .venv\Scripts\activate
