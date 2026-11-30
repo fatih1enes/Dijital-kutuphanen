@@ -1,0 +1,12 @@
+{
+  "ruff-python-gate": {
+    "enabled": true,
+    "Stop": [
+      {
+        "type": "command",
+        "command": "\"C:\\Users\\fatih\\AppData\\Local\\Programs\\Python\\Python313\\python.exe\" -X utf8 -c \"import os, runpy; p='hooks/ruff_gate.py' if os.path.exists('hooks/ruff_gate.py') else '.agents/hooks/ruff_gate.py'; runpy.run_path(p, run_name='__main__')\"",
+        "timeout": 15
+      }
+    ]
+  }
+}

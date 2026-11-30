@@ -1132,158 +1132,6 @@ async def export_book_data(
     )
 
 
-@router.get("/books/embedding-status")
-async def get_embedding_status(
-    request: Request, db: DatabaseManager = Depends(get_db)
-) -> dict[str, Any]:
-    """Return breakdown of active semantic embedding models across indexed book chunks."""
-    _ensure_authorized(request)
-    from app.services.embedding_service import embedding_service
-
-    models_breakdown: dict[str, int] = {}
-    try:
-        cur = await db.conn.execute(
-            "SELECT COALESCE(embedding_model, 'hash-v1') AS m, COUNT(*) FROM kitap_chunks GROUP BY m"
-        )
-        for m_name, cnt in await cur.fetchall():
-            models_breakdown[str(m_name)] = int(cnt)
-    except Exception as err:
-        log_event("database", "DEBUG", f"Embedding status query note: {err}")
-
-    return {
-        "status": STATUS_SUCCESS,
-        "local_engine": embedding_service.active_local_model_id(),
-        "models": models_breakdown,
-        "total_chunks": sum(models_breakdown.values()),
-    }
-
-
-@router.post("/books/reindex-embeddings")
-async def reindex_all_book_embeddings(
-    request: Request,
-    x_ai_provider: str | None = Header(None, alias="X-AI-Provider"),
-    x_ai_key: str | None = Header(None, alias="X-AI-Key"),
-    x_ai_base_url: str | None = Header(None, alias="X-AI-Base-Url"),
-    db: DatabaseManager = Depends(get_db),
-) -> dict[str, Any]:
-    """Re-generate semantic vector embeddings for all books in the library in the background."""
-    _ensure_authorized(request)
-    cfg = load_config()
-    provider, api_key, _, base_url = resolve_ai_credentials(
-        provider=x_ai_provider,
-        api_key=x_ai_key,
-        model=None,
-        base_url=x_ai_base_url,
-        cfg=cfg,
-        is_key_fn=is_real_api_key,
-    )
-
-    cur = await db.conn.execute("SELECT dosya_hash, kitap_adi, dosya_yolu FROM kitaplar")
-    books = [dict(r) for r in await cur.fetchall()]
-    if not books:
-        return {"status": STATUS_SUCCESS, "message": "İndekslenecek kitap bulunamadı.", "queued": 0}
-
-    task_id = f"reindex-{uuid.uuid4().hex[:10]}"
-    from app.tasks import ACTIVE_TASKS, update_task_status
-
-    ACTIVE_TASKS[task_id] = {
-        "filename": "Anlamsal Vektör Yeniden İndeksleme",
-        "status": "processing",
-        "percentage": 5,
-        "log_message": f"{len(books)} kitap için anlamsal vektörler hazırlanıyor...",
-        "last_update": time.time(),
-        "logs": [],
-    }
-
-    async def _run_reindex_job() -> None:
-        from app.database import get_db_context
-        from app.services.chunking_service import DocumentChunker, index_document_chunks
-        from app.services.embedding_service import embedding_service
-        from app.utils import resolve_portable_book_path
-
-        reindexed_books = 0
-        total_books = max(1, len(books))
-        used_model = embedding_service.active_local_model_id()
-        try:
-            async with get_db_context() as bg_db:
-                for idx_b, b_row in enumerate(books):
-                    b_hash = str(b_row.get("dosya_hash") or "")
-                    b_title = str(b_row.get("kitap_adi") or "Kitap")
-                    pct = min(96, max(8, int(((idx_b + 1) / total_books) * 92)))
-                    update_task_status(
-                        task_id,
-                        "processing",
-                        pct,
-                        f"Anlamsal vektör üretiliyor ({idx_b + 1}/{total_books}): {b_title}",
-                    )
-                    cur_c = await bg_db.conn.execute(
-                        "SELECT sayfa_no, chunk_index, metin, char_count FROM kitap_chunks WHERE dosya_hash = ? ORDER BY chunk_index ASC",
-                        (b_hash,),
-                    )
-                    existing_rows = await cur_c.fetchall()
-                    if existing_rows:
-                        chunks = [
-                            {
-                                "dosya_hash": b_hash,
-                                "sayfa_no": int(r[0]),
-                                "chunk_index": int(r[1]),
-                                "metin": str(r[2]),
-                                "char_count": int(r[3]),
-                            }
-                            for r in existing_rows
-                        ]
-                    else:
-                        raw_p = str(b_row.get("dosya_yolu") or "")
-                        resolved_p = resolve_portable_book_path(raw_p, LIBRARY_ROOT) if raw_p else ""
-                        if not resolved_p or not os.path.exists(resolved_p):
-                            continue
-                        chunks = await asyncio.to_thread(
-                            DocumentChunker.chunk_document, resolved_p, b_hash
-                        )
-                    if not chunks:
-                        continue
-                    texts = [c["metin"] for c in chunks]
-                    blobs, used_model = await asyncio.to_thread(
-                        embedding_service.generate_semantic_embeddings_batch,
-                        texts,
-                        provider,
-                        api_key,
-                        base_url,
-                    )
-                    await index_document_chunks(
-                        bg_db, chunks, embeddings=blobs, embedding_model=used_model
-                    )
-                    reindexed_books += 1
-
-            update_task_status(
-                task_id,
-                STATUS_SUCCESS,
-                100,
-                f"{reindexed_books} kitabın anlamsal vektörleri güncellendi ({used_model}).",
-            )
-            log_event(
-                "database",
-                "INFO",
-                f"Anlamsal vektör yeniden indeksleme tamamlandı ({reindexed_books} kitap, motor: {used_model}).",
-            )
-        except Exception as job_err:
-            update_task_status(task_id, "error", 100, f"Vektör indeksleme hatası: {job_err}")
-            log_event("database", "ERROR", f"Reindex embeddings hatası: {job_err}")
-
-    bg_task = asyncio.create_task(_run_reindex_job())
-    bg_set = getattr(request.app.state, "background_tasks", None)
-    if isinstance(bg_set, set):
-        bg_set.add(bg_task)
-        bg_task.add_done_callback(bg_set.discard)
-
-    return {
-        "status": STATUS_SUCCESS,
-        "task_id": task_id,
-        "queued": len(books),
-        "message": f"{len(books)} kitap için arka planda anlamsal vektör indeksleme başlatıldı.",
-    }
-
-
 @router.get("/books/{file_hash}/ocr-page/{page_num}")
 async def get_scanned_page_ocr_layer(
     file_hash: str,
@@ -1318,7 +1166,7 @@ async def trigger_full_book_ocr_index(
     request: Request,
     db: DatabaseManager = Depends(get_db),
 ) -> dict[str, Any]:
-    """Start a background job to OCR all scanned pages of a PDF and index them into FTS5 + vectors."""
+    """Start a background job to OCR all scanned pages of a PDF and index them into FTS5."""
     file_hash = validate_file_hash(file_hash)
     _ensure_authorized(request)
     row = await db.get_book_path(file_hash)
@@ -1348,7 +1196,6 @@ async def trigger_full_book_ocr_index(
     async def _run_full_ocr_job() -> None:
         from app.database import get_db_context
         from app.services.chunking_service import _split_text_into_chunks, index_document_chunks
-        from app.services.embedding_service import embedding_service
         from app.services.ocr_layer_service import ocr_layer_service
 
         try:
@@ -1382,13 +1229,7 @@ async def trigger_full_book_ocr_index(
                             chunk_idx += 1
 
                 if all_chunks:
-                    texts = [c["metin"] for c in all_chunks]
-                    blobs, model_id = await asyncio.to_thread(
-                        embedding_service.generate_semantic_embeddings_batch, texts
-                    )
-                    await index_document_chunks(
-                        bg_db, all_chunks, embeddings=blobs, embedding_model=model_id
-                    )
+                    await index_document_chunks(bg_db, all_chunks)
 
             update_task_status(
                 task_id,

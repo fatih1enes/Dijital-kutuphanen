@@ -1,5 +1,5 @@
 # cspell:disable
-"""AI Service managing text generation and embedding generations from various AI providers."""
+"""AI Service managing text generation from cloud and local AI providers."""
 
 import asyncio
 import logging
@@ -37,7 +37,17 @@ def _safe_log(cat: str, lvl: str, msg: str, **ctx: Any) -> None:
 
 
 class AIService:
-    """Service handling third-party AI provider calls (Text Generation and Embeddings)."""
+    """Service handling third-party AI provider text generation calls."""
+
+    @staticmethod
+    def _create_gemini_client(api_key: str, timeout_ms: int = 45_000) -> Any:
+        """Create a Gemini client with an explicit HTTP timeout (in milliseconds)."""
+        if types is not None and hasattr(types, "HttpOptions"):
+            return genai.Client(
+                api_key=api_key,
+                http_options=types.HttpOptions(timeout=timeout_ms),
+            )
+        return genai.Client(api_key=api_key)
 
     def _resolve_api_key(self, provider: str, api_key: str) -> str:
         from app.config import is_real_api_key, load_config
@@ -166,10 +176,11 @@ class AIService:
         system_instruction: str | None,
         google_search_grounding: bool,
         pdf_path: str | None,
+        task_id: str | None = None,
     ) -> str:
         if not HAS_GOOGLE_GENAI:
             return "Hata: 'google-genai' kütüphanesi sisteminizde bulunamadı. Lütfen 'pip install google-genai' çalıştırın."
-        client = genai.Client(api_key=api_key)
+        client = self._create_gemini_client(api_key, timeout_ms=45_000)
 
         from app.config import load_config
 
@@ -201,6 +212,7 @@ class AIService:
             return cascade_manager.execute_with_cascade(
                 call_fn=_execute_single_call,
                 estimated_tokens=est_tokens,
+                task_id=task_id,
                 log_callback=_safe_log,
             )
         finally:
@@ -277,6 +289,7 @@ class AIService:
         system_instruction: str | None = None,
         google_search_grounding: bool = False,
         pdf_path: str | None = None,
+        task_id: str | None = None,
     ) -> str:
         """Route generation requests to different AI providers dynamically."""
         provider = provider.lower()
@@ -294,6 +307,7 @@ class AIService:
                     system_instruction,
                     google_search_grounding,
                     pdf_path,
+                    task_id=task_id,
                 )
             if provider in ["ollama", "lmstudio"]:
                 return self._generate_local(provider, prompt, model, base_url, system_instruction)
@@ -322,7 +336,7 @@ class AIService:
 
         cfg = load_config()
         cascade_mode = bool(cfg.get("gemini_cascade_mode", True))
-        client = genai.Client(api_key=api_key)
+        client = self._create_gemini_client(api_key, timeout_ms=60_000)
         uploaded_file = await asyncio.to_thread(self._upload_pdf, client, pdf_path)
 
         try:

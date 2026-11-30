@@ -377,8 +377,6 @@ async def _create_schema_tables(conn: aiosqlite.Connection) -> None:
             chunk_index INTEGER NOT NULL,
             metin TEXT NOT NULL,
             char_count INTEGER NOT NULL,
-            embedding BLOB,
-            embedding_model TEXT DEFAULT 'hash-v1',
             olusturma_tarihi TIMESTAMP DEFAULT CURRENT_TIMESTAMP,
             FOREIGN KEY (dosya_hash) REFERENCES kitaplar(dosya_hash) ON DELETE CASCADE
         )
@@ -555,14 +553,24 @@ async def _run_migrations(conn: aiosqlite.Connection) -> None:
         )
 
     if 8 not in applied_versions:
-        cur = await conn.execute("PRAGMA table_info(kitap_chunks)")
-        chunk_cols = {row[1] for row in await cur.fetchall()}
-        if "embedding_model" not in chunk_cols:
-            await conn.execute(
-                "ALTER TABLE kitap_chunks ADD COLUMN embedding_model TEXT DEFAULT 'hash-v1'"
-            )
         await conn.execute(
             "INSERT OR IGNORE INTO schema_migrations (version, name) VALUES (8, 'rd_v8_embeddings_ocr_bookmarks_srs')"
+        )
+
+    if 9 not in applied_versions:
+        cur = await conn.execute("PRAGMA table_info(kitap_chunks)")
+        chunk_cols = {row[1] for row in await cur.fetchall()}
+        for legacy_col in ("embedding", "embedding_model"):
+            if legacy_col in chunk_cols:
+                try:
+                    await conn.execute(f"ALTER TABLE kitap_chunks DROP COLUMN {legacy_col}")
+                except Exception:
+                    if legacy_col == "embedding":
+                        await conn.execute(
+                            "UPDATE kitap_chunks SET embedding = NULL WHERE embedding IS NOT NULL"
+                        )
+        await conn.execute(
+            "INSERT OR IGNORE INTO schema_migrations (version, name) VALUES (9, 'remove_vector_embeddings_fts5_only')"
         )
 
 

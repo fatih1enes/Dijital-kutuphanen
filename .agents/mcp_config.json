@@ -1,0 +1,11 @@
+{
+  "mcpServers": {
+    "sqlite-kutuphane": {
+      "command": "C:\\Users\\fatih\\.local\\bin\\mcp-server-sqlite.exe",
+      "args": [
+        "--db-path",
+        "c:\\Users\\fatih\\Desktop\\dijital kütüphane - Kopya - Kopya (2)\\veriler\\kutuphane.db"
+      ]
+    }
+  }
+}

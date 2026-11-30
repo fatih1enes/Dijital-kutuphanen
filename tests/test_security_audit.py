@@ -153,7 +153,7 @@ class TestChatAsyncExecution:
 
     @pytest.mark.asyncio
     async def test_chat_uses_asyncio_thread_offloading(self, async_client):
-        """Verify that generate_ai_response and AIRouter.get_embedding are offloaded to threads."""
+        """Verify that generate_ai_response is offloaded to a worker thread."""
         mock_response = "Bu bir test yanıtıdır."
 
         with (

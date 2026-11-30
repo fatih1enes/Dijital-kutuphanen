@@ -163,7 +163,10 @@ class BookSession:
         if self.is_initialized and self.chat_session and not self.is_expired():
             return
 
-        self.client = genai.Client(api_key=api_key)
+        self.client = genai.Client(
+            api_key=api_key,
+            http_options=types.HttpOptions(timeout=60_000),
+        )
         self.uploaded_file = self._upload_book_file()
 
         from app.config import load_config

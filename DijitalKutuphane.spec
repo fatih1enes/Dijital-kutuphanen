@@ -65,7 +65,6 @@ hidden_imports = [
     "app.event_bus",
     "app.durable_queue",
     "app.services.chunking_service",
-    "app.services.embedding_service",
     "app.services.hybrid_search",
     "app.services.knowledge_graph",
     "app.services.multi_agent_debate",

@@ -22,16 +22,21 @@
         fetchTasksFromAPI().catch(err => console.warn("Task fetch error:", err));
       }
 
-      // Infinite Scroll listener (passive + rAF throttled for 60fps scroll)
-      let scrollCheckTicking = false;
+      // Scroll velocity/idle tracker + rAF-throttled Infinite Scroll & Sticky Bar sync
+      window._gridScrollUntil = 0;
+      let scrollTicking = false;
       window.addEventListener('scroll', () => {
-        if (scrollCheckTicking) return;
-        scrollCheckTicking = true;
+        window._gridScrollUntil = performance.now() + 260;
+        if (scrollTicking) return;
+        scrollTicking = true;
         requestAnimationFrame(() => {
-          scrollCheckTicking = false;
-          if ((window.innerHeight + window.scrollY) >= document.body.offsetHeight - 500) {
-            if (!window.isLoadingMore && (window.allBooks?.length || 0) < (window.totalBooks || 0)) {
-              loadBooksFromAPI((window.currentPage || 1) + 1, true).catch(err => console.error(err));
+          scrollTicking = false;
+          updateStickyBarsOnScroll();
+          if ((window.allBooks?.length || 0) < (window.totalBooks || 0)) {
+            if ((window.innerHeight + window.scrollY) >= document.documentElement.scrollHeight - 500) {
+              if (!window.isLoadingMore) {
+                loadBooksFromAPI((window.currentPage || 1) + 1, true).catch(err => console.error(err));
+              }
             }
           }
         });
@@ -177,15 +182,25 @@
       }
     }
 
+    function _syncSingleThemeBtnIcon(btn, theme, spin) {
+      if (!btn) return;
+      const targetIcon = theme === 'dark' ? 'fa-sun' : 'fa-moon';
+      const icon = btn.querySelector('i');
+      if (!icon) {
+        btn.innerHTML = `<i class="fas ${targetIcon}${spin ? ' theme-icon-spin' : ''}"></i>`;
+        return;
+      }
+      icon.classList.remove('fa-sun', 'fa-moon', 'theme-icon-spin');
+      icon.classList.add('fas', targetIcon);
+      if (spin) {
+        requestAnimationFrame(() => icon.classList.add('theme-icon-spin'));
+      }
+    }
+
     function updateThemeIcons(theme, spin = true) {
-      const spinClass = spin ? ' theme-icon-spin' : '';
-      const iconHTML = theme === 'dark'
-        ? `<i class="fas fa-sun${spinClass}"></i>`
-        : `<i class="fas fa-moon${spinClass}"></i>`;
-      const mainThemeBtn = document.getElementById('theme-toggle');
-      if (mainThemeBtn) mainThemeBtn.innerHTML = iconHTML;
+      _syncSingleThemeBtnIcon(document.getElementById('theme-toggle'), theme, spin);
       document.querySelectorAll('#compact-theme-btn, .compact-theme-btn, .compact-theme-toggle').forEach(btn => {
-        btn.innerHTML = iconHTML;
+        _syncSingleThemeBtnIcon(btn, theme, spin);
       });
     }
 
@@ -205,20 +220,13 @@
         updateThemeMeta(next);
       };
 
-      if (window.Motion && typeof window.Motion.transition === 'function') {
-        html.classList.add('theme-transitioning');
-        void window.Motion.transition(apply).finally(() => {
+      html.classList.add('theme-transitioning');
+      apply();
+      requestAnimationFrame(() => {
+        requestAnimationFrame(() => {
           html.classList.remove('theme-transitioning');
         });
-        return;
-      }
-
-      if (!document.startViewTransition || window.matchMedia('(prefers-reduced-motion: reduce)').matches) {
-        apply();
-        return;
-      }
-
-      document.startViewTransition(apply);
+      });
     }
 
     // Sayfa yüklenirken kaydedilmiş veya sistem tema tercihini uygula
@@ -239,8 +247,29 @@
 
     // ─── HEADER & COMPACT-NAV SCROLL VISIBILITY ──────────────────────────────
     const mainHeader = document.querySelector('header:not(.workspace-header)');
+    const controlsPanelEl = document.querySelector('.controls-panel');
     const compactNav = document.getElementById('compact-nav');
     const scrollBtn = document.getElementById('scroll-top-btn');
+    let _headerPastTop = false;
+    let _controlsPastTop = false;
+    let _controlsVisibleInLayout = false;
+
+    if (typeof IntersectionObserver === 'function') {
+      const stickyObserver = new IntersectionObserver((entries) => {
+        for (const entry of entries) {
+          const pastTop = !entry.isIntersecting && entry.boundingClientRect.top < 0;
+          if (entry.target === controlsPanelEl) {
+            _controlsVisibleInLayout = entry.boundingClientRect.height > 0;
+            _controlsPastTop = _controlsVisibleInLayout ? pastTop : false;
+          } else if (entry.target === mainHeader) {
+            _headerPastTop = pastTop;
+          }
+        }
+        updateStickyBarsOnScroll();
+      }, { threshold: 0 });
+      if (mainHeader) stickyObserver.observe(mainHeader);
+      if (controlsPanelEl) stickyObserver.observe(controlsPanelEl);
+    }
 
     function updateStickyBarsOnScroll() {
       const y = window.scrollY || window.pageYOffset || 0;
@@ -257,16 +286,11 @@
         compactNav.classList.remove('visible');
         return;
       }
-      const controlsPanel = document.querySelector('.controls-panel');
-      const anchorEl = (controlsPanel && controlsPanel.offsetParent !== null) ? controlsPanel : mainHeader;
-      if (anchorEl && anchorEl.getBoundingClientRect().bottom <= 0) {
-        compactNav.classList.add('visible');
-      } else {
-        compactNav.classList.remove('visible');
-      }
+      const shouldShow = typeof IntersectionObserver === 'function'
+        ? (_controlsVisibleInLayout ? _controlsPastTop : _headerPastTop)
+        : y >= 280;
+      compactNav.classList.toggle('visible', shouldShow);
     }
-
-    window.addEventListener('scroll', updateStickyBarsOnScroll, { passive: true });
 
 // EXPOSE FUNCTIONS TO GLOBAL SCOPE
 window.loadBooksFromAPI = loadBooksFromAPI;

@@ -18,43 +18,30 @@
     }
     window.getBookCoverUrl = getBookCoverUrl;
 
-    function setModalTransformOrigin(modalBox, sourceEl) {
+    function setModalTransformOrigin(modalBox, sourceOrRect) {
       if (!modalBox) return;
-      if (!sourceEl || sourceEl === document.body || typeof sourceEl.getBoundingClientRect !== 'function') {
+      if (!sourceOrRect || sourceOrRect === document.body) {
         modalBox.style.removeProperty('--modal-origin-x');
         modalBox.style.removeProperty('--modal-origin-y');
         return;
       }
-      const srcRect = sourceEl.getBoundingClientRect();
-      if (srcRect.width <= 0 && srcRect.height <= 0) {
+      const hasRawRect = typeof sourceOrRect.left === 'number' && typeof sourceOrRect.width === 'number';
+      const srcRect = hasRawRect
+        ? sourceOrRect
+        : (typeof sourceOrRect.getBoundingClientRect === 'function' ? sourceOrRect.getBoundingClientRect() : null);
+      if (!srcRect || (srcRect.width <= 0 && srcRect.height <= 0)) {
         modalBox.style.removeProperty('--modal-origin-x');
         modalBox.style.removeProperty('--modal-origin-y');
         return;
       }
       const srcCenterX = srcRect.left + srcRect.width / 2;
       const srcCenterY = srcRect.top + srcRect.height / 2;
-      const applyRelative = () => {
-        const boxRect = modalBox.getBoundingClientRect();
-        if (boxRect.width > 0 && boxRect.height > 0) {
-          modalBox.style.setProperty('--modal-origin-x', `${Math.round(srcCenterX - boxRect.left)}px`);
-          modalBox.style.setProperty('--modal-origin-y', `${Math.round(srcCenterY - boxRect.top)}px`);
-        } else {
-          const vw = window.innerWidth || 1280;
-          const vh = window.innerHeight || 800;
-          const estW = Math.min(vw * 0.92, 680);
-          const estH = Math.min(vh * 0.85, 560);
-          modalBox.style.setProperty('--modal-origin-x', `${Math.round(srcCenterX - (vw - estW) / 2)}px`);
-          modalBox.style.setProperty('--modal-origin-y', `${Math.round(srcCenterY - (vh - estH) / 2)}px`);
-        }
-      };
-      applyRelative();
-      requestAnimationFrame(() => {
-        const boxRect = modalBox.getBoundingClientRect();
-        if (boxRect.width > 0 && boxRect.height > 0) {
-          modalBox.style.setProperty('--modal-origin-x', `${Math.round(srcCenterX - boxRect.left)}px`);
-          modalBox.style.setProperty('--modal-origin-y', `${Math.round(srcCenterY - boxRect.top)}px`);
-        }
-      });
+      const vw = window.innerWidth || 1280;
+      const vh = window.innerHeight || 800;
+      const estW = Math.min(vw * 0.92, 720);
+      const estH = Math.min(vh * 0.85, 560);
+      modalBox.style.setProperty('--modal-origin-x', `${Math.round(srcCenterX - (vw - estW) / 2)}px`);
+      modalBox.style.setProperty('--modal-origin-y', `${Math.round(srcCenterY - (vh - estH) / 2)}px`);
     }
     window.setModalTransformOrigin = setModalTransformOrigin;
 
@@ -976,11 +963,16 @@
 
       let prefetchHoverTimer = null;
       card.addEventListener('pointerenter', () => {
+        if (window.isSelectionMode || performance.now() < (window._gridScrollUntil || 0)) return;
+        if (prefetchHoverTimer) clearTimeout(prefetchHoverTimer);
         prefetchHoverTimer = setTimeout(() => {
+          prefetchHoverTimer = null;
+          if (window.isSelectionMode || performance.now() < (window._gridScrollUntil || 0)) return;
+          if (!card.matches(':hover')) return;
           if (typeof window.prefetchPdfDocument === 'function') {
             window.prefetchPdfDocument(b.hash);
           }
-        }, 150);
+        }, 480);
       });
 
       card.addEventListener('pointerleave', () => {
@@ -1065,8 +1057,10 @@
         Boolean(window.showOnlyFav);
 
       const doStagger = Boolean(window.shouldStagger) && !isSearchingOrFiltering;
+      const skipFlip = Boolean(window._skipNextGridFlip);
+      window._skipNextGridFlip = false;
       const filteredHashes = new Set(books.map(b => b.hash));
-      const prevRects = !doStagger ? captureGridPositions(grid) : null;
+      const prevRects = (!doStagger && !skipFlip) ? captureGridPositions(grid) : null;
       const newlyRevealed = [];
       const morphedCards = [];
       const staggerCards = [];
@@ -1193,7 +1187,7 @@
 
       if (doStagger && staggerCards.length > 0 && window.Motion && typeof window.Motion.stagger === 'function') {
         window.Motion.stagger(staggerCards, { limit: 12, step: 24, maxDelay: 264, y: 12, duration: 280 });
-      } else if (!doStagger) {
+      } else if (!doStagger && !skipFlip) {
         playGridFlip(grid, prevRects, newlyRevealed);
       }
       if (window.OfflineVault && typeof window.OfflineVault.syncVaultBadgesInDOM === 'function') {
@@ -1389,6 +1383,17 @@
     // --- MODAL ---
     function openModal(b, sourceEl = null) {
       window.currentModalHash = b.hash;
+      const modalEl = document.getElementById('modal');
+      const wasModalOpen = Boolean(modalEl && modalEl.classList.contains('open'));
+      const originCover = !wasModalOpen
+        ? ((sourceEl instanceof HTMLElement
+          ? (sourceEl.querySelector('.card-cover, .shelf-item-cover, .td-cover img') || sourceEl)
+          : null) || document.querySelector(`.book-card[data-hash="${b.hash}"] .card-cover`))
+        : null;
+      const preRect = (originCover && originCover.isConnected && typeof originCover.getBoundingClientRect === 'function')
+        ? originCover.getBoundingClientRect()
+        : null;
+
       const isAnalyzed = Boolean(b.category && b.category !== 'Bilinmeyen' && b.category !== 'Bilinmiyor' && (!b.summary || (!b.summary.includes('Analiz başarısız') && !b.summary.includes('API anahtarı yok'))));
       const keywordChips = b.keywords
         ? b.keywords.split(',').map(k => {
@@ -1521,44 +1526,15 @@
       const modalImg = document.querySelector('#modal .modal-cover-wrap img');
       if (modalImg && modalImg.complete) modalImg.classList.add('loaded');
 
-      const modalEl = document.getElementById('modal');
       modalEl.classList.remove('closing');
       modalEl._sourceTriggerEl = (sourceEl instanceof HTMLElement && sourceEl.isConnected)
         ? sourceEl
         : (document.activeElement instanceof HTMLElement ? document.activeElement : null);
 
-      const originCover = (sourceEl instanceof HTMLElement
-        ? (sourceEl.querySelector('.card-cover, .shelf-item-cover, .td-cover img') || sourceEl)
-        : null) || document.querySelector(`.book-card[data-hash="${b.hash}"] .card-cover`);
-
       const modalBox = modalEl.querySelector('.modal');
-      const originRectSource = (originCover && originCover.offsetParent !== null)
-        ? originCover
-        : (sourceEl instanceof HTMLElement && sourceEl.offsetParent !== null ? sourceEl : null);
-
-      const canMorph = Boolean(
-        document.startViewTransition &&
-        !isMotionReduced() &&
-        originCover &&
-        originCover.offsetParent !== null &&
-        !modalEl.classList.contains('open')
-      );
-
-      const openDom = () => {
-        modalEl.classList.add('open');
-        document.body.classList.add('modal-open');
-        setModalTransformOrigin(modalBox, originRectSource);
-      };
-
-      if (canMorph && window.Motion && typeof window.Motion.transition === 'function') {
-        void window.Motion.transition(openDom, {
-          name: 'book-cover',
-          fromEl: originCover,
-          toEl: () => document.querySelector('#modal .modal-cover-wrap')
-        });
-      } else {
-        openDom();
-      }
+      modalEl.classList.add('open');
+      document.body.classList.add('modal-open');
+      setModalTransformOrigin(modalBox, (preRect && preRect.width > 0 && preRect.height > 0) ? preRect : null);
       activateModalFocus(modalEl);
     }
 
@@ -1639,26 +1615,25 @@
       const prevActive = document.activeElement;
       modalFocusStack.push({ modal: modalEl, returnEl: prevActive });
 
-      const focusables = _getModalFocusables(modalEl);
-
-      if (focusables.length > 0) {
-        const nonTextInputTypes = ['file', 'hidden', 'checkbox', 'radio', 'button', 'submit', 'range', 'color'];
-        setTimeout(() => {
-          const firstInput = focusables.find(el => {
-            if (el.readOnly) return false;
-            if (el.tagName === 'TEXTAREA') return true;
-            if (el.tagName === 'INPUT') {
-              return !nonTextInputTypes.includes((el.type || 'text').toLowerCase());
-            }
-            return false;
-          });
-          if (firstInput) {
-            firstInput.focus();
-          } else {
-            focusables[0].focus();
+      const nonTextInputTypes = ['file', 'hidden', 'checkbox', 'radio', 'button', 'submit', 'range', 'color'];
+      setTimeout(() => {
+        if (!modalEl.classList.contains('open')) return;
+        const focusables = _getModalFocusables(modalEl);
+        if (focusables.length === 0) return;
+        const firstInput = focusables.find(el => {
+          if (el.readOnly) return false;
+          if (el.tagName === 'TEXTAREA') return true;
+          if (el.tagName === 'INPUT') {
+            return !nonTextInputTypes.includes((el.type || 'text').toLowerCase());
           }
-        }, 60);
-      }
+          return false;
+        });
+        if (firstInput) {
+          firstInput.focus({ preventScroll: true });
+        } else {
+          focusables[0].focus({ preventScroll: true });
+        }
+      }, 60);
 
       modalEl.removeEventListener('keydown', handleModalTabKey);
       modalEl.addEventListener('keydown', handleModalTabKey);
@@ -1682,16 +1657,15 @@
       const entry = _clearModalFocusEntry(modalEl);
       if (opts.restore === false) return;
 
-      const returnCandidate = (entry && entry.returnEl && entry.returnEl.isConnected && entry.returnEl.offsetParent !== null)
-        ? entry.returnEl
-        : ((modalEl._sourceTriggerEl && modalEl._sourceTriggerEl.isConnected && modalEl._sourceTriggerEl.offsetParent !== null)
-          ? modalEl._sourceTriggerEl
-          : null);
-      if (returnCandidate && typeof returnCandidate.focus === 'function') {
-        requestAnimationFrame(() => {
-          if (returnCandidate.isConnected) returnCandidate.focus({ preventScroll: true });
-        });
-      }
+      const candidates = [entry?.returnEl, modalEl._sourceTriggerEl];
+      requestAnimationFrame(() => {
+        for (const el of candidates) {
+          if (el && el.isConnected && typeof el.focus === 'function' && el.getClientRects().length > 0) {
+            el.focus({ preventScroll: true });
+            return;
+          }
+        }
+      });
     }
     window.releaseModalFocus = releaseModalFocus;
 
@@ -1742,43 +1716,6 @@
     function closeModal(e) { if (e.target === document.getElementById('modal')) closeModalDirect(); }
     function closeModalDirect() {
       const modalEl = document.getElementById('modal');
-      const bookHash = window.currentModalHash;
-      const gridView = document.getElementById('grid-view');
-      const modalCover = modalEl ? modalEl.querySelector('.modal-cover-wrap') : null;
-      const targetCover = (bookHash && gridView && gridView.style.display !== 'none')
-        ? document.querySelector(`.book-card[data-hash="${bookHash}"] .card-cover`)
-        : null;
-
-      let targetVisible = false;
-      if (targetCover && targetCover.offsetParent !== null) {
-        const rect = targetCover.getBoundingClientRect();
-        targetVisible = rect.width > 0 && rect.bottom > 0 && rect.top < (window.innerHeight || 900);
-      }
-
-      if (modalEl && modalEl.classList.contains('open') && modalCover && targetVisible && window.Motion && typeof window.Motion.transition === 'function' && !isMotionReduced()) {
-        const closeDom = () => {
-          modalEl.classList.remove('open', 'closing');
-          modalEl.style.display = '';
-          const modalBox = modalEl.querySelector('.modal');
-          if (modalBox) {
-            modalBox.style.removeProperty('--modal-origin-x');
-            modalBox.style.removeProperty('--modal-origin-y');
-          }
-          const anyModal = document.querySelector('.modal-overlay.open, .modal-overlay.closing, .logs-modal.open, #workspace-reader.open');
-          if (!anyModal) document.body.classList.remove('modal-open');
-          window.currentModalHash = null;
-        };
-        void window.Motion.transition(closeDom, {
-          name: 'book-cover',
-          fromEl: modalCover,
-          toEl: targetCover
-        }).finally(() => {
-          releaseModalFocus(modalEl);
-          modalEl._sourceTriggerEl = null;
-        });
-        return;
-      }
-
       closeModalWithAnimation('modal', () => {
         window.currentModalHash = null;
         if (modalEl) modalEl._sourceTriggerEl = null;

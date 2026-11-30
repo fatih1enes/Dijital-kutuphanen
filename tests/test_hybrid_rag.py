@@ -1,4 +1,4 @@
-"""Tests for Phase 3: Chunking Service, Embedding Service, and Hybrid RAG Search (FTS5 + Vector + RRF)."""
+"""Tests for Chunking Service and SQLite FTS5 (BM25) Search & RAG Citations."""
 
 import pytest
 
@@ -6,13 +6,6 @@ from app.services.chunking_service import (
     DocumentChunker,
     _split_text_into_chunks,
     index_document_chunks,
-)
-from app.services.embedding_service import (
-    cosine_similarity,
-    deserialize_vector,
-    embedding_service,
-    normalize_vector,
-    serialize_vector,
 )
 from app.services.hybrid_search import (
     _clean_fts5_query,
@@ -74,13 +67,12 @@ class TestChunkingService:
                 "dosya_hash": test_hash,
                 "sayfa_no": 2,
                 "chunk_index": 1,
-                "metin": "Doğal dil işleme semantik vektör uzaylarında anlamsal yakınlık ölçer.",
-                "char_count": 68,
+                "metin": "Doğal dil işleme metin madenciliği ve dilbilimsel örüntüleri inceler.",
+                "char_count": 69,
             },
         ]
-        embeddings = [embedding_service.generate_embedding_blob(c["metin"]) for c in chunks]
 
-        saved_count = await index_document_chunks(temp_db, chunks, embeddings)
+        saved_count = await index_document_chunks(temp_db, chunks)
         assert saved_count == 2
 
         # Verify in SQLite tables
@@ -95,50 +87,8 @@ class TestChunkingService:
         assert (await cur_fts.fetchone())[0] == 2
 
 
-class TestEmbeddingService:
-    """Validate vector mathematics, normalization, and serialization."""
-
-    def test_serialize_deserialize_roundtrip(self):
-        vec = [0.1234, -0.5678, 0.9999, -1.0, 0.0]
-        blob = serialize_vector(vec)
-        assert isinstance(blob, bytes)
-        assert len(blob) == len(vec) * 4  # 4 bytes per float32
-
-        recovered = deserialize_vector(blob)
-        assert len(recovered) == len(vec)
-        for orig, rec in zip(vec, recovered, strict=True):
-            assert abs(orig - rec) < 1e-4
-
-    def test_normalize_vector(self):
-        vec = [3.0, 4.0]  # Norm is 5.0
-        normalized = normalize_vector(vec)
-        assert abs(normalized[0] - 0.6) < 1e-5
-        assert abs(normalized[1] - 0.8) < 1e-5
-
-    def test_cosine_similarity(self):
-        vec_a = [1.0, 0.0, 0.0]
-        vec_b = [1.0, 0.0, 0.0]
-        vec_c = [0.0, 1.0, 0.0]
-        vec_d = [-1.0, 0.0, 0.0]
-
-        assert abs(cosine_similarity(vec_a, vec_b) - 1.0) < 1e-5  # Identical
-        assert abs(cosine_similarity(vec_a, vec_c) - 0.0) < 1e-5  # Orthogonal
-        assert abs(cosine_similarity(vec_a, vec_d) - (-1.0)) < 1e-5  # Opposite
-
-    def test_deterministic_embedding_generation(self):
-        text = "Felsefe ve epistemoloji araştırmaları"
-        emb1 = embedding_service.generate_embedding(text)
-        emb2 = embedding_service.generate_embedding(text)
-        assert emb1 == emb2
-        assert len(emb1) == 384
-
-        diff_text = "Farklı bir konu kuantum fiziği"
-        emb_diff = embedding_service.generate_embedding(diff_text)
-        assert emb1 != emb_diff
-
-
 class TestHybridSearchEngine:
-    """Validate FTS5 BM25, Vector Search, and Reciprocal Rank Fusion."""
+    """Validate FTS5 BM25 search, filtering, and passage ranking."""
 
     @pytest.fixture(autouse=True)
     async def populate_search_data(self, temp_db):
@@ -187,8 +137,8 @@ class TestHybridSearchEngine:
                 "char_count": 67,
             },
         ]
-        embeddings = [embedding_service.generate_embedding_blob(c["metin"]) for c in chunks]
-        await index_document_chunks(temp_db, chunks, embeddings)
+        await index_document_chunks(temp_db, [c for c in chunks if c["dosya_hash"] == self.hash_1])
+        await index_document_chunks(temp_db, [c for c in chunks if c["dosya_hash"] == self.hash_2])
 
     @pytest.mark.asyncio
     async def test_search_bm25(self, temp_db):
@@ -198,15 +148,7 @@ class TestHybridSearchEngine:
         assert results[0]["sayfa_no"] == 12
 
     @pytest.mark.asyncio
-    async def test_search_vector(self, temp_db):
-        query_vec = embedding_service.generate_embedding("gezegenler ve güneş sistemi")
-        results = await hybrid_search_engine.search_vector(temp_db, query_vec, limit=5)
-        assert len(results) >= 1
-        assert results[0]["dosya_hash"] == self.hash_2
-        assert results[0]["sayfa_no"] == 101
-
-    @pytest.mark.asyncio
-    async def test_hybrid_search_rrf(self, temp_db):
+    async def test_hybrid_search_bm25_ranking(self, temp_db):
         results = await hybrid_search_engine.hybrid_search(
             temp_db, "Turing akıllı makineler", limit=5
         )
@@ -219,7 +161,6 @@ class TestHybridSearchEngine:
 
     @pytest.mark.asyncio
     async def test_hybrid_search_with_file_hash_filter(self, temp_db):
-        # Even with generic query, restrict only to book 2
         results = await hybrid_search_engine.hybrid_search(
             temp_db, "kanunları sistem", file_hash=self.hash_2, limit=5
         )
@@ -228,10 +169,10 @@ class TestHybridSearchEngine:
 
 
 class TestChatCitationIntegration:
-    """Validate chat prompt RAG passage injection and citation formatting."""
+    """Validate chat prompt FTS5 passage injection and citation formatting."""
 
     @pytest.mark.asyncio
-    async def test_build_target_book_context_with_hybrid_rag(self, temp_db):
+    async def test_build_target_book_context_with_fts5_rag(self, temp_db):
         from app.routers.chat import _build_target_book_context
 
         test_hash = "3" * 64
@@ -255,10 +196,9 @@ class TestChatCitationIntegration:
                 "char_count": 80,
             }
         ]
-        embeddings = [embedding_service.generate_embedding_blob(c["metin"]) for c in chunks]
-        await index_document_chunks(temp_db, chunks, embeddings)
+        await index_document_chunks(temp_db, chunks)
 
-        meta, rag_ctx, pdf = await _build_target_book_context(
+        meta, rag_ctx, _pdf = await _build_target_book_context(
             temp_db, test_hash, provider="ollama", user_query="Argüman geçerliliği nedir?"
         )
         assert meta["title"] == "Kritik Düşünce"
@@ -274,3 +214,87 @@ class TestChatCitationIntegration:
         # Special characters stripped
         assert "*" not in cleaned
         assert "^" not in cleaned
+
+
+class TestSinglePassAndBackgroundIndexing:
+    """Validate single-pass chunk+text extraction and deletion-safe background FTS5 indexing."""
+
+    def test_extract_chunks_and_full_text_single_pass(self, tmp_path, sample_pdf_bytes):
+        pdf_file = tmp_path / "single_pass.pdf"
+        pdf_file.write_bytes(sample_pdf_bytes)
+
+        pdf_chunks, pdf_text = DocumentChunker.extract_chunks_and_full_text(
+            str(pdf_file), file_hash="pdf_sp_hash"
+        )
+        assert len(pdf_chunks) >= 1
+        assert "Test PDF" in pdf_text
+        assert pdf_chunks[0]["dosya_hash"] == "pdf_sp_hash"
+        assert pdf_chunks[0]["sayfa_no"] == 1
+
+        txt_file = tmp_path / "single_pass.txt"
+        txt_body = "Tek okuma optimizasyonu hem tam metni hem pasajları üretir.\n" * 60
+        txt_file.write_text(txt_body, encoding="utf-8")
+
+        txt_chunks, txt_full = DocumentChunker.extract_chunks_and_full_text(
+            str(txt_file), file_hash="txt_sp_hash", max_chars=400
+        )
+        assert len(txt_chunks) >= 2
+        assert txt_full == txt_body
+        assert all(c["dosya_hash"] == "txt_sp_hash" for c in txt_chunks)
+
+    @pytest.mark.asyncio
+    async def test_background_fts_index_populates_fts5_and_respects_deleted_book(
+        self, temp_db, test_data_dir, sample_pdf_bytes
+    ):
+        import os
+
+        from app.constants import LIBRARY_ROOT
+        from app.task_queue import FULL_TEXT_EXT, _run_background_fts_index
+
+        os.makedirs(LIBRARY_ROOT, exist_ok=True)
+
+        # 1. Existing book gets .full.txt and FTS5 rows populated in background
+        live_hash = "9" * 64
+        live_pdf = os.path.join(LIBRARY_ROOT, "bg_live_test.pdf")
+        with open(live_pdf, "wb") as f:
+            f.write(sample_pdf_bytes)
+
+        await temp_db.add_book(
+            {
+                "dosya_hash": live_hash,
+                "dosya_yolu": live_pdf,
+                "dosya_adi": "bg_live_test.pdf",
+                "kitap_adi": "Arka Plan Test",
+                "has_cover": False,
+            }
+        )
+
+        await _run_background_fts_index(live_pdf, "bg_live_test.pdf", live_hash, task_id="t-live")
+
+        assert os.path.exists(live_pdf + FULL_TEXT_EXT)
+        with open(live_pdf + FULL_TEXT_EXT, encoding="utf-8") as f:
+            assert "Test PDF" in f.read()
+
+        cur_fts = await temp_db.conn.execute(
+            "SELECT COUNT(*) FROM kitap_chunks_fts WHERE dosya_hash = ?", (live_hash,)
+        )
+        assert (await cur_fts.fetchone())[0] >= 1
+
+        # 2. Deleted book (absent from kitaplar) must NOT write orphan rows into FTS5
+        deleted_hash = "8" * 64
+        deleted_pdf = os.path.join(LIBRARY_ROOT, "bg_deleted_test.pdf")
+        with open(deleted_pdf, "wb") as f:
+            f.write(sample_pdf_bytes)
+
+        await _run_background_fts_index(
+            deleted_pdf, "bg_deleted_test.pdf", deleted_hash, task_id="t-del"
+        )
+
+        cur_del_chunks = await temp_db.conn.execute(
+            "SELECT COUNT(*) FROM kitap_chunks WHERE dosya_hash = ?", (deleted_hash,)
+        )
+        cur_del_fts = await temp_db.conn.execute(
+            "SELECT COUNT(*) FROM kitap_chunks_fts WHERE dosya_hash = ?", (deleted_hash,)
+        )
+        assert (await cur_del_chunks.fetchone())[0] == 0
+        assert (await cur_del_fts.fetchone())[0] == 0

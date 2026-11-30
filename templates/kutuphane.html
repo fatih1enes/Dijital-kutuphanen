@@ -49,10 +49,10 @@
     rel="stylesheet">
   <link rel="stylesheet" href="https://cdnjs.cloudflare.com/ajax/libs/font-awesome/6.5.0/css/all.min.css?v=6.5.0" referrerpolicy="no-referrer">
   <style>@layer a11y, legacy, tokens, design, motion;</style>
-  <link rel="stylesheet" href="{{ url_for('static', path='/css/style.css') }}?v=2026111809">
-  <link rel="stylesheet" href="{{ url_for('static', path='/css/tokens.css') }}?v=2026111809">
-  <link rel="stylesheet" href="{{ url_for('static', path='/css/design.css') }}?v=2026111809">
-  <link rel="stylesheet" href="{{ url_for('static', path='/css/motion.css') }}?v=2026111809">
+  <link rel="stylesheet" href="{{ url_for('static', path='/css/style.css') }}?v=2026112801">
+  <link rel="stylesheet" href="{{ url_for('static', path='/css/tokens.css') }}?v=2026112801">
+  <link rel="stylesheet" href="{{ url_for('static', path='/css/design.css') }}?v=2026112801">
+  <link rel="stylesheet" href="{{ url_for('static', path='/css/motion.css') }}?v=2026112801">
   <script defer src="https://cdnjs.cloudflare.com/ajax/libs/pdf.js/3.11.174/pdf.min.js" integrity="sha512-q+4liFwdPC/bNdhUpZx6aXDx/h77yEQtn4I1slHydcbZK34nLaR3cAeYSJshoxIOq3mjEf7xJE8YWIUHMn+oCQ==" crossorigin="anonymous" referrerpolicy="no-referrer"></script>
   <script defer src="https://cdnjs.cloudflare.com/ajax/libs/marked/12.0.0/marked.min.js" integrity="sha512-tjg8I2d6Fi0OBGz1csmr7RfI4uupYaCfL/RqhVRTS42RMGwfBsjwBGmhzhI+e2dPmyew8cFkoxnVkGvADDLvbg==" crossorigin="anonymous" referrerpolicy="no-referrer"></script>
   <script defer src="https://cdnjs.cloudflare.com/ajax/libs/dompurify/3.0.9/purify.min.js" integrity="sha512-9+ilAOeXY8qy2bw/h51MmliNNHvdyhTpLIlqDmVpD26z8VjVJsUJtk5rhbDIUvYiD+EpGoAu0xTa7MhZohFQjA==" crossorigin="anonymous" referrerpolicy="no-referrer"></script>
@@ -1356,10 +1356,6 @@
                 <i class="fas fa-file-excel"></i>
                 <span>Excel'e Aktar (.xlsx)</span>
               </button>
-              <button type="button" class="btn-modal-secondary settings-tool-btn" onclick="closeSettingsDirect(); reindexAllBookEmbeddings();">
-                <i class="fas fa-vector-square"></i>
-                <span>Anlamsal Vektörleri Yenile</span>
-              </button>
               <button type="button" class="btn-modal-secondary settings-tool-btn" onclick="closeSettingsDirect(); openDuplicatesModal();">
                 <i class="fas fa-copy"></i>
                 <span>Çift Kitap Avcısı</span>
@@ -1739,24 +1735,24 @@
   <div id="citation-preview-popover" class="citation-preview-popover" role="tooltip" aria-hidden="true"></div>
   <div id="epub-footnote-popover" class="citation-preview-popover epub-footnote-popover" role="tooltip" aria-hidden="true"></div>
 
-  <script defer src="{{ url_for('static', path='/js/state.js') }}?v=2026111809"></script>
-  <script defer src="{{ url_for('static', path='/js/motion.js') }}?v=2026111809"></script>
-  <script defer src="{{ url_for('static', path='/js/api.js') }}?v=2026111809"></script>
-  <script defer src="{{ url_for('static', path='/js/offline_vault.js') }}?v=2026111809"></script>
-  <script defer src="{{ url_for('static', path='/js/ui_core.js') }}?v=2026111809"></script>
-  <script defer src="{{ url_for('static', path='/js/ui_logs.js') }}?v=2026111809"></script>
-  <script defer src="{{ url_for('static', path='/js/ui_chat_settings.js') }}?v=2026111809"></script>
-  <script defer src="{{ url_for('static', path='/js/ui_srs.js') }}?v=2026111809"></script>
-  <script defer src="{{ url_for('static', path='/js/ui_telegram.js') }}?v=2026111809"></script>
-  <script defer src="{{ url_for('static', path='/js/workspace_state.js') }}?v=2026111809"></script>
-  <script defer src="{{ url_for('static', path='/js/workspace_selection.js') }}?v=2026111809"></script>
-  <script defer src="{{ url_for('static', path='/js/workspace_renderer.js') }}?v=2026111809"></script>
-  <script defer src="{{ url_for('static', path='/js/workspace_search.js') }}?v=2026111809"></script>
-  <script defer src="{{ url_for('static', path='/js/workspace_tts.js') }}?v=2026111809"></script>
-  <script defer src="{{ url_for('static', path='/js/workspace_chat.js') }}?v=2026111809"></script>
-  <script defer src="{{ url_for('static', path='/js/ui_workspace.js') }}?v=2026111809"></script>
-  <script defer src="{{ url_for('static', path='/js/websocket.js') }}?v=2026111809"></script>
-  <script defer src="{{ url_for('static', path='/js/app.js') }}?v=2026111809"></script>
+  <script defer src="{{ url_for('static', path='/js/state.js') }}?v=2026112801"></script>
+  <script defer src="{{ url_for('static', path='/js/motion.js') }}?v=2026112801"></script>
+  <script defer src="{{ url_for('static', path='/js/api.js') }}?v=2026112801"></script>
+  <script defer src="{{ url_for('static', path='/js/offline_vault.js') }}?v=2026112801"></script>
+  <script defer src="{{ url_for('static', path='/js/ui_core.js') }}?v=2026112801"></script>
+  <script defer src="{{ url_for('static', path='/js/ui_logs.js') }}?v=2026112801"></script>
+  <script defer src="{{ url_for('static', path='/js/ui_chat_settings.js') }}?v=2026112801"></script>
+  <script defer src="{{ url_for('static', path='/js/ui_srs.js') }}?v=2026112801"></script>
+  <script defer src="{{ url_for('static', path='/js/ui_telegram.js') }}?v=2026112801"></script>
+  <script defer src="{{ url_for('static', path='/js/workspace_state.js') }}?v=2026112801"></script>
+  <script defer src="{{ url_for('static', path='/js/workspace_selection.js') }}?v=2026112801"></script>
+  <script defer src="{{ url_for('static', path='/js/workspace_renderer.js') }}?v=2026112801"></script>
+  <script defer src="{{ url_for('static', path='/js/workspace_search.js') }}?v=2026112801"></script>
+  <script defer src="{{ url_for('static', path='/js/workspace_tts.js') }}?v=2026112801"></script>
+  <script defer src="{{ url_for('static', path='/js/workspace_chat.js') }}?v=2026112801"></script>
+  <script defer src="{{ url_for('static', path='/js/ui_workspace.js') }}?v=2026112801"></script>
+  <script defer src="{{ url_for('static', path='/js/websocket.js') }}?v=2026112801"></script>
+  <script defer src="{{ url_for('static', path='/js/app.js') }}?v=2026112801"></script>
 </body>
 
 </html>

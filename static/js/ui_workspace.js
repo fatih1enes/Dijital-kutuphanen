@@ -85,9 +85,17 @@
 
       if (!opts.viaViewTransition) {
         readerEl.classList.add('workspace-entering');
-        setTimeout(() => readerEl.classList.remove('workspace-entering'), 460);
+        setTimeout(() => {
+          readerEl.classList.remove('workspace-entering');
+          if (readerEl.classList.contains('open')) {
+            document.body.classList.add('workspace-settled');
+          }
+        }, 460);
       } else {
         readerEl.classList.remove('workspace-entering');
+        if (readerEl.classList.contains('open')) {
+          document.body.classList.add('workspace-settled');
+        }
       }
 
       // On mobile viewports, start in immersive reading mode with bottom sheet chat collapsed
@@ -116,8 +124,11 @@
 
       setupImmersiveMobileReaderToggle();
 
-      // Load PDF / EPUB / TXT via custom interactive reader AFTER layout is live
-      initCustomPdfViewer(book, initialPage, mySession);
+      // Load PDF / EPUB / TXT via custom interactive reader on next animation frame so frame 1 paints immediately
+      requestAnimationFrame(() => {
+        if (mySession !== workspaceSessionToken) return;
+        initCustomPdfViewer(book, initialPage, mySession);
+      });
 
       // Load previous persistent chat history from server if exists
       const chatMessages = document.getElementById('workspace-chat-messages');
@@ -200,31 +211,14 @@
         window.currentModalHash = null;
       };
 
-      const canUseViewTransition = Boolean(
-        cover &&
-        cover.offsetParent !== null &&
-        document.startViewTransition &&
-        window.Motion &&
-        typeof window.Motion.transition === 'function' &&
-        !(typeof window.isMotionReduced === 'function' && window.isMotionReduced())
-      );
-
       const enterReader = () => {
         if (fromOpenModal) {
           dismissOpenModalImmediate();
         }
-        openWorkspace(targetBook, initialPage, { viaViewTransition: canUseViewTransition });
+        openWorkspace(targetBook, initialPage, { viaViewTransition: false });
       };
 
-      if (canUseViewTransition) {
-        void window.Motion.transition(enterReader, {
-          name: 'book-cover',
-          fromEl: cover,
-          toEl: () => document.getElementById('workspace-cover-slot')
-        });
-      } else {
-        enterReader();
-      }
+      enterReader();
     }
     window.openBookWithMorph = openBookWithMorph;
 
@@ -237,6 +231,7 @@
       window._preWorkspaceScrollY = null;
 
       const doClose = () => {
+        document.body.classList.remove('workspace-settled');
         if (readerEl) readerEl.classList.remove('open', 'workspace-entering', 'controls-hidden');
         const anyModal = document.querySelector('.modal-overlay.open, .modal-overlay.closing, .logs-modal.open');
         if (!anyModal) {
@@ -280,13 +275,15 @@
 
       const restoreFocus = () => {
         if (readerEl) readerEl._returnFocusEl = null;
-        const fallbackCard = currentBook ? document.querySelector(`.book-card[data-hash="${currentBook.hash}"]`) : null;
-        const focusTarget = (returnEl && returnEl.isConnected && returnEl.offsetParent !== null)
-          ? returnEl
-          : ((fallbackCard && fallbackCard.offsetParent !== null) ? fallbackCard : null);
-        if (focusTarget && typeof focusTarget.focus === 'function') {
-          focusTarget.focus({ preventScroll: true });
-        }
+        requestAnimationFrame(() => {
+          const fallbackCard = currentBook ? document.querySelector(`.book-card[data-hash="${currentBook.hash}"]`) : null;
+          const focusTarget = (returnEl && returnEl.isConnected && returnEl.getClientRects().length > 0)
+            ? returnEl
+            : ((fallbackCard && fallbackCard.getClientRects().length > 0) ? fallbackCard : null);
+          if (focusTarget && typeof focusTarget.focus === 'function') {
+            focusTarget.focus({ preventScroll: true });
+          }
+        });
       };
 
       doClose();

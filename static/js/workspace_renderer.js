@@ -278,6 +278,7 @@
 
     function prefetchPdfDocument(hash) {
       if (!hash || !window.pdfjsLib || pdfPrefetchCache.has(hash)) return;
+      if (performance.now() < (window._gridScrollUntil || 0)) return;
       if (window.OfflineVault && typeof window.OfflineVault.isBookVaulted === 'function' && window.OfflineVault.isBookVaulted(hash)) {
         return;
       }
@@ -285,8 +286,8 @@
       const fname = String(bookObj?.file || bookObj?.dosya_adi || '').toLowerCase();
       if (fname && !fname.endsWith('.pdf')) return;
 
-      // Bound prefetch cache to max 3 idle documents to keep memory lean
-      if (pdfPrefetchCache.size >= 3) {
+      // Bound prefetch cache to max 2 idle documents to keep memory and worker churn lean
+      if (pdfPrefetchCache.size >= 2) {
         const oldestKey = pdfPrefetchCache.keys().next().value;
         const oldest = pdfPrefetchCache.get(oldestKey);
         if (oldest?.cleanupTimer) clearTimeout(oldest.cleanupTimer);
@@ -318,7 +319,7 @@
         item.cleanupTimer = setTimeout(() => {
           try { item.task.destroy(); } catch (_) {}
           pdfPrefetchCache.delete(hash);
-        }, 1500);
+        }, 250);
       }
     }
     window.cancelPdfPrefetch = cancelPdfPrefetch;

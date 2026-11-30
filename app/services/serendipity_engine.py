@@ -53,7 +53,6 @@ class SerendipityEngine:
                     "chunk_index": p["chunk_index"],
                     "metin": p["metin"],
                     "rrf_score": round(p.get("rrf_score", 0.0), 4),
-                    "vector_score": round(p.get("vector_score", 0.0), 4),
                     "bm25_rank": p.get("bm25_rank"),
                 }
             )

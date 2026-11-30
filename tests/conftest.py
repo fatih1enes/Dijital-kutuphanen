@@ -184,8 +184,6 @@ def init_test_db():
                 chunk_index INTEGER NOT NULL,
                 metin TEXT NOT NULL,
                 char_count INTEGER NOT NULL,
-                embedding BLOB,
-                embedding_model TEXT DEFAULT 'hash-v1',
                 olusturma_tarihi TIMESTAMP DEFAULT CURRENT_TIMESTAMP,
                 FOREIGN KEY (dosya_hash) REFERENCES kitaplar(dosya_hash) ON DELETE CASCADE
             )

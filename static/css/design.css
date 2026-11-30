@@ -91,7 +91,7 @@ textarea {
 }
 
 /* Modern, slim, theme-aware scrollbar */
-* {
+:root {
   scrollbar-width: thin;
   scrollbar-color: var(--muted-light) transparent;
 }
@@ -153,6 +153,12 @@ textarea {
 /* ═══════════════ 3. TEMA GEÇİŞİ (VIEW TRANSITIONS API) ═══════════════ */
 html {
   color-scheme: light dark;
+}
+
+html.theme-transitioning *,
+html.theme-transitioning *::before,
+html.theme-transitioning *::after {
+  transition: none !important;
 }
 
 .theme-icon-spin {
@@ -587,9 +593,7 @@ h1 em {
   top: 0;
   left: 0;
   right: 0;
-  background: color-mix(in srgb, var(--surface) 96%, var(--paper));
-  backdrop-filter: blur(6px);
-  -webkit-backdrop-filter: blur(6px);
+  background: var(--surface);
   border-bottom: 1px solid var(--line);
   box-shadow: var(--shadow-sm);
   padding: var(--sp-2) 2rem;
@@ -979,9 +983,6 @@ i[class*="fa-heart"] {
   .book-card:hover {
     transform: translateY(-4px);
   }
-  .book-card:hover .card-cover {
-    box-shadow: inset 0 0 0 1px var(--line), var(--shadow-lg);
-  }
   .book-card:hover .card-cover img,
   .book-card:hover .card-cover-placeholder {
     transform: scale(1.02);
@@ -1018,10 +1019,6 @@ i[class*="fa-heart"] {
   background: rgba(0, 0, 0, 0.08);
   border-right: 1px solid rgba(255, 255, 255, 0.15);
   pointer-events: none;
-}
-
-.book-card:hover .card-cover {
-  box-shadow: inset 0 0 0 1px var(--line), var(--shadow-md);
 }
 
 .card-cover img {
@@ -1411,9 +1408,7 @@ i[class*="fa-heart"] {
 }
 
 .modal-overlay {
-  background: rgba(22, 21, 19, 0.5);
-  backdrop-filter: blur(6px);
-  -webkit-backdrop-filter: blur(6px);
+  background: rgba(22, 21, 19, 0.56);
 }
 
 .modal-overlay.open {
@@ -3019,28 +3014,36 @@ button:active:not(:disabled),
   margin-top: var(--sp-1);
 }
 
+.book-card.uploading .card-cat-badge.uploading-stage-pill,
 .uploading-stage-pill {
   position: absolute;
-  top: 10px;
-  left: 10px;
-  z-index: 4;
+  top: auto;
+  right: auto;
+  bottom: var(--sp-2);
+  left: var(--sp-2);
+  width: auto;
+  height: auto;
+  z-index: 10;
   display: inline-flex;
   align-items: center;
   gap: 5px;
-  padding: 3px 9px;
-  border-radius: var(--r-full);
-  font-family: var(--font-mono);
-  font-size: 0.65rem;
+  padding: 3px 8px;
+  border-radius: var(--r-xs);
+  font-family: var(--font-ui);
+  font-size: var(--fs-xs);
   font-weight: 500;
-  letter-spacing: 0.02em;
+  letter-spacing: 0.1em;
+  text-transform: uppercase;
   background: var(--surface);
   color: var(--ink);
-  border: 1px solid var(--line-strong);
+  border: 1px solid var(--line);
   box-shadow: var(--shadow-sm);
-  max-width: calc(100% - 20px);
+  max-width: calc(100% - 16px);
   white-space: nowrap;
   overflow: hidden;
   text-overflow: ellipsis;
+  opacity: 1;
+  transform: none;
 }
 
 /* Kapak altındaki ince mürekkep ilerleme çizgisi (legacy overlay sıfırlamalı) */
@@ -4332,7 +4335,11 @@ button:active:not(:disabled),
 /* ═══════════════ 21. KATMAN UYUMU, 60FPS GPU TEMİZLİĞİ & EPUB/TXT OKUYUCU ═══════════════ */
 
 /* 1. Opak yüzeylerin arkasındaki görünmez legacy backdrop-filter katmanlarını tamamen sıfırla */
+.modal-overlay,
 .modal,
+.compact-nav,
+[data-theme="dark"] .compact-nav,
+.btn-favorite-card,
 .dropdown-menu,
 #chat-panel,
 #ops-center,
@@ -4348,6 +4355,10 @@ button:active:not(:disabled),
 .toast-item {
   backdrop-filter: none;
   -webkit-backdrop-filter: none;
+}
+
+.btn-favorite-card {
+  background: rgba(22, 21, 19, 0.62);
 }
 
 /* 2. Açık okuyucuda kalıcı transform katmanını kaldır (sabit konumlu alt modalların kırpılmasını önler) */
@@ -5763,6 +5774,16 @@ body.is-library-empty #chat-panel:not(.active):focus-within {
 .workspace-status-badge:not(.offline)::before,
 .logs-status-pill.status-online .status-dot {
   animation: none;
+}
+
+#grid-view {
+  contain: layout style;
+}
+
+body.workspace-settled > main,
+body.workspace-settled > header:not(.workspace-header),
+body.workspace-settled > .compact-nav {
+  content-visibility: hidden;
 }
 
 .book-card {

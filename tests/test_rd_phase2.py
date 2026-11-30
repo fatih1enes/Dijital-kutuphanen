@@ -1,4 +1,4 @@
-"""Unit and integration tests for Faz 2: 3-Tier Semantic Embeddings & True SSE Chat Streaming."""
+"""Unit and integration tests for Multi-Book FTS5 Retrieval & True SSE Chat Streaming."""
 
 from __future__ import annotations
 
@@ -10,18 +10,12 @@ import pytest
 
 from app.main import app as fastapi_app
 from app.services.chunking_service import index_document_chunks
-from app.services.embedding_service import (
-    MODEL_HASH,
-    MODEL_ONNX,
-    embedding_service,
-    serialize_vector,
-)
 from app.services.hybrid_search import hybrid_search_engine
 
 
 @pytest.mark.asyncio
-async def test_vector_space_bucket_alignment_across_mixed_models(temp_db) -> None:
-    """Ensure HybridSearchEngine scores chunks in their exact embedding_model vector space."""
+async def test_fts5_multi_book_passage_retrieval(temp_db) -> None:
+    """Ensure HybridSearchEngine retrieves matching passages accurately across distinct books via FTS5."""
     h1 = "a" * 64
     h2 = "b" * 64
     await temp_db.add_book(
@@ -50,21 +44,18 @@ async def test_vector_space_bucket_alignment_across_mixed_models(temp_db) -> Non
         }
     ]
 
-    # Index Book A with legacy hash-v1 and Book B with active local model (ONNX or hash)
-    hash_blobs = [serialize_vector(embedding_service.generate_hash_embedding(c1[0]["metin"]))]
-    await index_document_chunks(temp_db, c1, embeddings=hash_blobs, embedding_model=MODEL_HASH)
+    await index_document_chunks(temp_db, c1)
+    await index_document_chunks(temp_db, c2)
 
-    local_blobs, local_model = embedding_service.generate_semantic_embeddings_batch(
-        [c2[0]["metin"]], provider="none", api_key=""
+    res_quantum = await hybrid_search_engine.hybrid_search(
+        temp_db, "parçacık fiziği kuantum", limit=2
     )
-    assert local_model in (MODEL_ONNX, MODEL_HASH)
-    await index_document_chunks(temp_db, c2, embeddings=local_blobs, embedding_model=local_model)
-
-    res_quantum = await hybrid_search_engine.hybrid_search(temp_db, "parçacık fiziği kuantum", limit=2)
     assert res_quantum[0]["dosya_hash"] == h1
     assert res_quantum[0]["sayfa_no"] == 7
 
-    res_history = await hybrid_search_engine.hybrid_search(temp_db, "vakıf hukuku iktisat", limit=2)
+    res_history = await hybrid_search_engine.hybrid_search(
+        temp_db, "vakıf hukuku iktisat", limit=2
+    )
     assert res_history[0]["dosya_hash"] == h2
     assert res_history[0]["sayfa_no"] == 19
 
@@ -92,8 +83,7 @@ async def test_chat_stream_sse_wire_events_and_citations(temp_db) -> None:
             "char_count": 53,
         }
     ]
-    blobs = embedding_service.generate_embeddings_batch([chunks[0]["metin"]])
-    await index_document_chunks(temp_db, chunks, embeddings=blobs)
+    await index_document_chunks(temp_db, chunks)
 
     async def fake_stream(*_args, **_kwargs) -> AsyncIterator[str]:
         yield "Burhan yöntemi "

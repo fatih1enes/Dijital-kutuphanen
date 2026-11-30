@@ -305,6 +305,21 @@ class GeminiCascadeManager:
             )
             return
 
+        # Check for HTTP / Deadline Timeout
+        if any(
+            k in err_str.lower()
+            for k in ("timeout", "timed out", "deadline_exceeded", "504")
+        ):
+            profile.record_cooldown(60.0, "İstek zaman aşımı (Timeout)")
+            log_fn(
+                "WARNING",
+                f"[Model Zinciri] {idx + 1}. Model ({model_name}) zaman aşımına uğradı. Geçici soğumaya alındı, sıradaki modele devrediliyor...",
+                model=model_name,
+                task_id=task_id,
+                error=err_str[:200],
+            )
+            return
+
         # Check for 429 Quota Exhaustion
         if "429" in err_str or "RESOURCE_EXHAUSTED" in err_str or "quota" in err_str.lower():
             if any(
@@ -405,6 +420,18 @@ class GeminiCascadeManager:
                 task_id=task_id,
                 step=f"{idx + 1}/{total_models}",
             )
+            if task_id:
+                try:
+                    from app.tasks import update_task_status
+
+                    update_task_status(
+                        task_id,
+                        "processing",
+                        50,
+                        f"Yapay zeka analizi yapılıyor (GEMINI - {model_name}) [{idx + 1}/{total_models}]...",
+                    )
+                except Exception as status_err:
+                    logger.debug("Cascade task status update failed: %s", status_err)
 
             try:
                 return self._attempt_single_model_call(

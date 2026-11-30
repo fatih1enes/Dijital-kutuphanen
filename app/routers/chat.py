@@ -342,7 +342,7 @@ async def _get_hybrid_passages_with_citations(
     user_query: str,
     book_title: str = "",
 ) -> tuple[str, list[dict[str, Any]]]:
-    """Retrieve hybrid semantic passages and structured citation cards for a book query."""
+    """Retrieve FTS5 BM25 passages and structured citation cards for a book query."""
     if not user_query or not user_query.strip():
         return "", []
     try:
@@ -375,7 +375,7 @@ async def _get_hybrid_passages_with_citations(
         log_event(
             LOG_CAT_AI_CHAT,
             "INFO",
-            f"Hibrit RAG: {len(passages)} adet ilgili sayfa pasajı bağlama eklendi.",
+            f"FTS5 RAG: {len(passages)} adet ilgili sayfa pasajı bağlama eklendi.",
         )
         return "\n".join(lines) + "\n", citations
     except Exception as rag_err:

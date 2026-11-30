@@ -181,26 +181,6 @@
     }
     window.streamChatSSE = streamChatSSE;
 
-    async function reindexAllBookEmbeddings() {
-      try {
-        const resp = await apiFetch('/api/books/reindex-embeddings', { method: 'POST' });
-        if (!resp?.ok) {
-          if (typeof showToast === 'function') showToast('Vektör indeksleme başlatılamadı.', 'error');
-          return;
-        }
-        const data = await resp.json();
-        if (typeof showToast === 'function') {
-          showToast(data.message || 'Anlamsal vektör indeksleme arka planda başlatıldı.', 'success');
-        }
-        if (typeof fetchTasksFromAPI === 'function') {
-          void fetchTasksFromAPI();
-        }
-      } catch (_err) {
-        if (typeof showToast === 'function') showToast('Sunucu bağlantısı kurulamadı.', 'error');
-      }
-    }
-    window.reindexAllBookEmbeddings = reindexAllBookEmbeddings;
-
     function _safeLsGet(key) {
       try {
         return localStorage.getItem(key) || '';
@@ -452,6 +432,9 @@
         void loadCollectionsFromAPI();
       }
       updateStats();
+      if (append) {
+        window._skipNextGridFlip = true;
+      }
       render();
     }
 
@@ -477,7 +460,7 @@
         }
       }
       try {
-        const response = await apiFetch(`/api/books?page=${page}&limit=50&_t=${Date.now()}`);
+        const response = await apiFetch(`/api/books?page=${page}&limit=250&_t=${Date.now()}`);
         if (response?.status === 401) {
           window.location.href = '/login';
           return;

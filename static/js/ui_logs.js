@@ -1,16 +1,26 @@
 /* ═══════════ ui_logs.js — Live Log Monitoring & Diagnostic Console ═══════════ */
+    const LOGS_DOM_DEFAULT_LIMIT = 150;
+    window._logsVisibleLimit = LOGS_DOM_DEFAULT_LIMIT;
+
+    function showOlderLogs() {
+      window._logsVisibleLimit = (window._logsVisibleLimit || LOGS_DOM_DEFAULT_LIMIT) + 200;
+      renderLogsModalBody(true);
+    }
+    window.showOlderLogs = showOlderLogs;
+
     function openLogsModal() {
       const modal = document.getElementById('logs-modal');
       if (!modal) return;
       modal._returnFocusEl = document.activeElement instanceof HTMLElement ? document.activeElement : null;
       window.unreadLogErrors = 0;
+      window._logsVisibleLimit = LOGS_DOM_DEFAULT_LIMIT;
       updateHeaderLogsBadge();
 
       if ((window.cachedLogs || []).length === 0) {
         fetchAndRenderLogs().catch(() => {});
       } else {
         updateCategoryCounters();
-        renderLogsModalBody();
+        renderLogsModalBody(true);
       }
 
       document.body.classList.add('modal-open');
@@ -60,6 +70,9 @@
     function closeLogsModalDirect() {
       const modal = document.getElementById('logs-modal');
       const restoreFocus = () => {
+        const body = document.getElementById('logs-body');
+        if (body) body.innerHTML = '';
+        window._logsVisibleLimit = LOGS_DOM_DEFAULT_LIMIT;
         updateHeaderLogsBadge();
         const ret = modal?._returnFocusEl;
         if (ret && ret.isConnected && typeof ret.focus === 'function') {
@@ -78,6 +91,7 @@
 
     function setLogCategory(cat, btn) {
       window.currentLogCategory = cat;
+      window._logsVisibleLimit = LOGS_DOM_DEFAULT_LIMIT;
       document.querySelectorAll('.logs-filter-btn').forEach(b => b.classList.remove('active'));
       if (btn) btn.classList.add('active');
       renderLogsModalBody();
@@ -85,6 +99,7 @@
 
     function setLogLevel(lvl, btn) {
       window.currentLogLevel = lvl;
+      window._logsVisibleLimit = LOGS_DOM_DEFAULT_LIMIT;
       document.querySelectorAll('.logs-level-btn').forEach(b => b.classList.remove('active'));
       if (btn) btn.classList.add('active');
       renderLogsModalBody();
@@ -93,6 +108,7 @@
     let _searchDebounce = null;
     function handleLogSearchInput(val) {
       window.currentLogSearch = String(val || '').trim().toLowerCase();
+      window._logsVisibleLimit = LOGS_DOM_DEFAULT_LIMIT;
       const clearBtn = document.getElementById('logs-search-clear');
       if (clearBtn) clearBtn.style.display = window.currentLogSearch ? 'block' : 'none';
 
@@ -264,7 +280,10 @@
       return safeText.replace(regex, '<mark class="log-match">$1</mark>');
     }
 
-    function renderLogsModalBody() {
+    function renderLogsModalBody(force = false) {
+      const modal = document.getElementById('logs-modal');
+      if (!force && (!modal || !modal.classList.contains('open'))) return;
+
       const body = document.getElementById('logs-body');
       if (!body) return;
 
@@ -303,7 +322,14 @@
         return;
       }
 
-      body.innerHTML = renderLogCardsHtml(filtered, q);
+      const limit = window._logsVisibleLimit || LOGS_DOM_DEFAULT_LIMIT;
+      const hiddenCount = Math.max(0, filtered.length - limit);
+      const visibleLogs = hiddenCount > 0 ? filtered.slice(filtered.length - limit) : filtered;
+      const olderBanner = hiddenCount > 0
+        ? `<div style="text-align:center; padding:0.45rem 0 0.75rem;"><button type="button" class="logs-action-btn" onclick="showOlderLogs()"><i class="fas fa-history"></i> Daha eski ${hiddenCount} kaydı göster</button></div>`
+        : '';
+
+      body.innerHTML = olderBanner + renderLogCardsHtml(visibleLogs, q);
 
       if (window.isLogAutoScroll && !window.isLogLivePaused) {
         body.scrollTop = body.scrollHeight;

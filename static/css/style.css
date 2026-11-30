@@ -557,7 +557,7 @@
       background: transparent;
     }
 
-    [data-theme="dark"] * {
+    [data-theme="dark"] {
       scrollbar-color: rgba(255, 255, 255, 0.22) transparent;
     }
 

@@ -25,8 +25,8 @@ import logging
 import os
 import re
 import shutil
-import threading
 import time
+import weakref
 from concurrent.futures import ThreadPoolExecutor
 from typing import Any
 
@@ -94,60 +94,130 @@ def _make_fallback_metadata(filename: str, ozet: str) -> dict:
 # ---------------------------------------------------------------------------
 FULL_TEXT_EXT = ".full.txt"
 
+_BG_INDEX_TASKS: set[asyncio.Task[Any]] = set()
+_BG_INDEX_SEMS_BY_LOOP: weakref.WeakKeyDictionary[
+    asyncio.AbstractEventLoop, asyncio.Semaphore
+] = weakref.WeakKeyDictionary()
 
-def _extract_full_text_in_background(
-    pdf_path: str, final_path: str, filename: str, task_id: str | None = None
-) -> None:
-    """Background daemon worker to index full book text without blocking UI / ingestion."""
-    lower_final = final_path.lower()
-    if lower_final.endswith((".txt", FULL_TEXT_EXT)):
+
+def _get_bg_index_semaphore() -> asyncio.Semaphore:
+    """Return a per-event-loop Semaphore(1) serializing background FTS5 indexing."""
+    loop = asyncio.get_running_loop()
+    sem = _BG_INDEX_SEMS_BY_LOOP.get(loop)
+    if sem is None:
+        sem = asyncio.Semaphore(1)
+        _BG_INDEX_SEMS_BY_LOOP[loop] = sem
+    return sem
+
+
+def _write_initial_preview_text(final_path: str, text_for_ai: str) -> None:
+    """Write initial 20-page preview text so immediate AI chat works before full indexing finishes."""
+    if not text_for_ai or final_path.lower().endswith((".txt", FULL_TEXT_EXT)):
         return
     try:
+        with open(final_path + FULL_TEXT_EXT, "w", encoding="utf-8") as f:
+            f.write(text_for_ai)
+    except Exception as write_err:
         from app.logger import log_event
 
         log_event(
-            "pdf",
-            "INFO",
-            f"Tam metin arşivi arka planda indeksleniyor: {filename}",
-            task_id=task_id,
+            LOG_CATEGORY_PDF,
+            LVL_DEBUG,
+            f"Initial full-text write warning: {write_err}",
         )
-        if lower_final.endswith(".epub"):
-            from app.epub import extract_text_from_epub
 
-            full_text = extract_text_from_epub(pdf_path, max_chars=0)
-        else:
-            from app.pdf import extract_text_from_pdf
 
-            full_text = extract_text_from_pdf(pdf_path, max_pages=0)
-        if full_text and full_text.strip():
-            text_path = final_path + FULL_TEXT_EXT
-            try:
-                with open(text_path, "w", encoding="utf-8") as f:
-                    f.write(full_text)
-            except Exception as write_err:
-                log_event("pdf", "DEBUG", f"Full-text cache file write warning: {write_err}")
-            log_event(
-                "pdf",
-                "INFO",
-                f"Tam metin arşivi başarıyla tamamlandı ({len(full_text)} karakter): {filename}",
-                task_id=task_id,
-                char_count=len(full_text),
+def _write_full_text_if_present(final_path: str, full_text: str) -> bool:
+    """Write full extracted text cache only if the target book file still exists on disk."""
+    if not final_path or not os.path.exists(final_path):
+        return False
+    with open(final_path + FULL_TEXT_EXT, "w", encoding="utf-8") as f:
+        f.write(full_text)
+    return True
+
+
+async def _run_background_fts_index(
+    final_path: str, filename: str, file_hash: str, task_id: str | None = None
+) -> None:
+    """Extract full text and FTS5 chunks in a single pass after book availability."""
+    from app.database import get_db_context
+    from app.logger import log_event
+    from app.services.chunking_service import DocumentChunker, index_document_chunks
+
+    try:
+        async with _get_bg_index_semaphore():
+            if not final_path or not os.path.exists(final_path):
+                return
+
+            chunks, full_text = await asyncio.to_thread(
+                DocumentChunker.extract_chunks_and_full_text, final_path, file_hash
             )
-    except Exception as e:
-        try:
-            from app.logger import log_event
 
+            if (
+                full_text
+                and full_text.strip()
+                and not final_path.lower().endswith((".txt", FULL_TEXT_EXT))
+                and os.path.exists(final_path)
+            ):
+                try:
+                    await asyncio.to_thread(_write_full_text_if_present, final_path, full_text)
+                except Exception as write_err:
+                    log_event(
+                        LOG_CATEGORY_PDF,
+                        LVL_DEBUG,
+                        f"Full-text cache file write warning: {write_err}",
+                    )
+
+            async with get_db_context() as bg_db:
+                if not await bg_db.book_exists(file_hash):
+                    return
+
+                if chunks:
+                    indexed_count = await index_document_chunks(bg_db, chunks)
+                    if not final_path.lower().endswith(".pdf"):
+                        max_page = max((int(c.get("sayfa_no") or 0) for c in chunks), default=0)
+                        if max_page > 0:
+                            await bg_db.conn.execute(
+                                """
+                                UPDATE kitaplar
+                                SET sayfa_sayisi = ?
+                                WHERE dosya_hash = ? AND COALESCE(sayfa_sayisi, 0) < ?
+                                """,
+                                (max_page, file_hash, max_page),
+                            )
+                            await bg_db.conn.commit()
+                    log_event(
+                        LOG_CATEGORY_DATABASE,
+                        LVL_INFO,
+                        f"Arka plan tek-geçişli FTS5 + tam metin indeksi tamamlandı ({indexed_count} pasaj): {filename}",
+                        task_id=task_id,
+                        file_hash=file_hash,
+                        chunk_count=indexed_count,
+                    )
+    except Exception as bg_err:
+        try:
             log_event(
-                "pdf",
-                "WARNING",
-                f"Tam metin arşivi oluşturulurken hata ({filename}): {e}",
+                LOG_CATEGORY_DATABASE,
+                LVL_WARNING,
+                f"Arka plan FTS5 indeksleme hatası ({filename}): {bg_err}",
                 task_id=task_id,
-                error=str(e),
+                file_hash=file_hash,
+                error=str(bg_err),
             )
         except Exception as log_err:
-            import logging
+            logger.debug("Could not log background FTS5 indexing error: %s", log_err)
 
-            logging.debug("Could not log background indexing error: %s", log_err)
+
+def _schedule_background_fts_index(
+    final_path: str, filename: str, file_hash: str, task_id: str | None = None
+) -> asyncio.Task[None]:
+    """Schedule non-blocking single-pass full-text + FTS5 indexing in the background."""
+    task = asyncio.create_task(
+        _run_background_fts_index(final_path, filename, file_hash, task_id=task_id)
+    )
+    _BG_INDEX_TASKS.add(task)
+    task.add_done_callback(_BG_INDEX_TASKS.discard)
+    return task
 
 
 def _extract_document_text(
@@ -287,48 +357,6 @@ def _analyze_with_ai_safely(
                 )
 
 
-def _handle_full_text_and_indexing(
-    final_path: str,
-    filename: str,
-    task_id: str,
-    file_hash: str,
-    text_for_ai: str,
-) -> list:
-    """Save full-text cache, start background full-book extraction, and return chunks."""
-    from app.logger import log_event
-
-    if not final_path.lower().endswith((".txt", FULL_TEXT_EXT)):
-        text_path = final_path + FULL_TEXT_EXT
-        try:
-            with open(text_path, "w", encoding="utf-8") as f:
-                f.write(text_for_ai)
-        except Exception as write_err:
-            log_event(
-                LOG_CATEGORY_PDF,
-                LVL_DEBUG,
-                f"Initial full-text write warning: {write_err}",
-            )
-
-        threading.Thread(
-            target=_extract_full_text_in_background,
-            args=(final_path, final_path, filename, task_id),
-            daemon=True,
-        ).start()
-
-    try:
-        from app.services.chunking_service import DocumentChunker
-
-        return DocumentChunker.chunk_document(final_path, file_hash)
-    except Exception as chunk_err:
-        log_event(
-            LOG_CATEGORY_PDF,
-            LVL_WARNING,
-            f"Metin parçalama hatası: {chunk_err}",
-            task_id=task_id,
-        )
-        return []
-
-
 def _process_pdf_in_worker(
     task_id: str,
     tmp_path: str,
@@ -414,14 +442,13 @@ def _process_pdf_in_worker(
         path=final_path,
     )
 
-    # Step 6 & 7: Full text caching and chunking
-    chunks = _handle_full_text_and_indexing(final_path, filename, task_id, file_hash, text_for_ai)
+    # Step 6: Save initial preview text cache (full FTS5 indexing runs asynchronously post-save)
+    _write_initial_preview_text(final_path, text_for_ai)
 
     return {
         "data": data,
         "text_for_ai": text_for_ai,
         "final_path": final_path,
-        "chunks": chunks,
     }
 
 
@@ -496,6 +523,7 @@ def _execute_ai_attempt(
     pdf_path: str | None,
     cascade_active: bool,
     rate_limiter: Any,
+    task_id: str | None = None,
 ) -> str:
     """Execute a single attempt to generate text from the AI provider."""
     if provider == "gemini" and not cascade_active:
@@ -510,6 +538,7 @@ def _execute_ai_attempt(
         base_url=base_url,
         google_search_grounding=google_search,
         pdf_path=pdf_path,
+        task_id=task_id,
     )
 
 
@@ -551,6 +580,7 @@ def _call_ai_with_retry(
     rate_limiter: Any,
     max_retries: int = 3,
     retry_delay: int = 5,
+    task_id: str | None = None,
 ) -> str:
     """Execute AI text generation with exponential backoff on 429 quota exhaustion."""
     effective_max_retries = 1 if (cascade_active and provider == "gemini") else max_retries
@@ -570,6 +600,7 @@ def _call_ai_with_retry(
                 pdf_path,
                 cascade_active,
                 rate_limiter,
+                task_id=task_id,
             )
 
             if result_text.startswith("Error"):
@@ -640,6 +671,7 @@ def _analyze_pdf_standalone(
             pdf_path=pdf_path,
             cascade_active=bool(cfg.get("gemini_cascade_mode", True)),
             rate_limiter=_queue_rate_limiter,
+            task_id=task_id,
         )
 
         safe_preview = mask_sensitive_data(result_text[:2000])
@@ -735,20 +767,6 @@ async def _save_book_and_index_chunks(
     )
 
     chunks = result.get("chunks")
-    if chunks is None:
-        try:
-            from app.services.chunking_service import DocumentChunker
-
-            chunks = await asyncio.to_thread(
-                DocumentChunker.chunk_document, final_path, task_data["file_hash"]
-            )
-        except Exception as chunk_gen_err:
-            log_event(
-                LOG_CATEGORY_DATABASE,
-                "DEBUG",
-                f"Chunk üretimi atlandı ({task_data['filename']}): {chunk_gen_err}",
-            )
-            chunks = []
 
     file_size = 0
     if final_path and os.path.exists(final_path):
@@ -765,6 +783,10 @@ async def _save_book_and_index_chunks(
             page_count = await asyncio.to_thread(get_pdf_page_count, final_path)
         elif chunks and isinstance(chunks, list):
             page_count = max((int(c.get("sayfa_no") or 0) for c in chunks), default=0)
+        else:
+            preview_text = str(result.get("text_for_ai") or result.get("text_for_rag") or "")
+            if preview_text.strip():
+                page_count = max(1, len(preview_text) // 1800)
 
     book_entry = {
         **data,
@@ -782,27 +804,16 @@ async def _save_book_and_index_chunks(
                 task_id,
                 STATUS_PROCESSING,
                 95,
-                "Kitap pasajları, vektör gömmeleri ve FTS5 arama dizini oluşturuluyor...",
+                "Kitap pasajları ve FTS5 arama dizini oluşturuluyor...",
                 log_state="INFO",
             )
             from app.services.chunking_service import index_document_chunks
-            from app.services.embedding_service import embedding_service
 
-            chunk_texts = [str(c.get("metin", "")) for c in chunks]
-            embeddings, emb_model = await asyncio.to_thread(
-                embedding_service.generate_semantic_embeddings_batch,
-                chunk_texts,
-                task_data.get("provider"),
-                task_data.get("api_key"),
-                task_data.get("base_url"),
-            )
-            indexed_count = await index_document_chunks(
-                bg_db, chunks, embeddings=embeddings, embedding_model=emb_model
-            )
+            indexed_count = await index_document_chunks(bg_db, chunks)
             log_event(
                 LOG_CATEGORY_DATABASE,
                 "INFO",
-                f"FTS5 + Vektör pasaj indeksi tamamlandı ({indexed_count} pasaj): {task_data['filename']}",
+                f"FTS5 pasaj indeksi tamamlandı ({indexed_count} pasaj): {task_data['filename']}",
                 task_id=task_id,
                 chunk_count=indexed_count,
             )
@@ -998,7 +1009,7 @@ class TaskQueue:
                         result=result,
                     )
 
-                # ── Phase 3: Finalise & notify ───────────────────────────
+                # ── Phase 3: Finalise & notify immediately ───────────────
                 await _notify_task_completion(
                     task_id=task_id,
                     task_data=task_data,
@@ -1006,6 +1017,15 @@ class TaskQueue:
                     data=data,
                     book_entry=book_entry,
                 )
+
+                # ── Phase 4: Non-blocking single-pass FTS5 + full-text ───
+                if result.get("chunks") is None and final_path:
+                    _schedule_background_fts_index(
+                        final_path,
+                        task_data["filename"],
+                        task_data["file_hash"],
+                        task_id=task_id,
+                    )
 
             except Exception as e:
                 log_event(LOG_CATEGORY_UPLOAD, "ERROR", f"PDF processing error: {e}")

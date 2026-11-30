@@ -197,7 +197,6 @@ class TestSerendipityEngine:
                 0,
                 "Yapay zeka sistemleri insan bilinci ve zihin modellerini taklit edebilir.",
                 78,
-                None,
             ),
             (
                 sample_hash_b,
@@ -205,13 +204,12 @@ class TestSerendipityEngine:
                 1,
                 "Bilişsel bilim yapay zeka ve sinirbilim kesişiminde gelişmektedir.",
                 72,
-                None,
             ),
         ]
         await temp_db.conn.executemany(
             """
-            INSERT INTO kitap_chunks (dosya_hash, sayfa_no, chunk_index, metin, char_count, embedding)
-            VALUES (?, ?, ?, ?, ?, ?)
+            INSERT INTO kitap_chunks (dosya_hash, sayfa_no, chunk_index, metin, char_count)
+            VALUES (?, ?, ?, ?, ?)
             """,
             chunks_b,
         )
@@ -285,8 +283,8 @@ class TestMultiAgentDebateEngine:
         # Chunks for Book A
         await temp_db.conn.execute(
             """
-            INSERT INTO kitap_chunks (dosya_hash, sayfa_no, chunk_index, metin, char_count, embedding)
-            VALUES (?, ?, ?, ?, ?, ?)
+            INSERT INTO kitap_chunks (dosya_hash, sayfa_no, chunk_index, metin, char_count)
+            VALUES (?, ?, ?, ?, ?)
             """,
             (
                 sample_hash_a,
@@ -294,7 +292,6 @@ class TestMultiAgentDebateEngine:
                 0,
                 "Bilgi akıl yoluyla doğuştan gelir ve tümdengelimle inşa edilir.",
                 60,
-                None,
             ),
         )
         await temp_db.conn.execute(
@@ -310,8 +307,8 @@ class TestMultiAgentDebateEngine:
         # Chunks for Book B
         await temp_db.conn.execute(
             """
-            INSERT INTO kitap_chunks (dosya_hash, sayfa_no, chunk_index, metin, char_count, embedding)
-            VALUES (?, ?, ?, ?, ?, ?)
+            INSERT INTO kitap_chunks (dosya_hash, sayfa_no, chunk_index, metin, char_count)
+            VALUES (?, ?, ?, ?, ?)
             """,
             (
                 sample_hash_b,
@@ -319,7 +316,6 @@ class TestMultiAgentDebateEngine:
                 0,
                 "İnsan zihni boş bir levhadır (tabula rasa); bütün bilgi deneyimle edinilir.",
                 72,
-                None,
             ),
         )
         await temp_db.conn.execute(
