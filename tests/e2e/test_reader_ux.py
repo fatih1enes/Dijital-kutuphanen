@@ -10,8 +10,10 @@ Verifies real interactive UX behaviors that Python unit tests cannot catch:
 
 from __future__ import annotations
 
+import asyncio
 import os
 import socket
+import tempfile
 import threading
 import time
 import zipfile
@@ -30,131 +32,164 @@ def _find_free_port() -> int:
 
 
 @pytest.fixture
-def live_server_url() -> Iterator[str]:
-    """Start a real background Uvicorn HTTP server bound to an ephemeral localhost port."""
+def live_server_url(monkeypatch: pytest.MonkeyPatch) -> Iterator[str]:
+    """Start a real background Uvicorn HTTP server bound to an isolated temporary database and library."""
     from reportlab.pdfgen import canvas as rl_canvas
 
+    import app.config as app_config
+    import app.constants as app_constants
     import app.database as app_database
-    from app.constants import LIBRARY_ROOT
+    import app.routers.books as books_router
+    import app.task_queue as app_task_queue
     from app.main import app as fastapi_app
 
-    os.makedirs(LIBRARY_ROOT, exist_ok=True)
+    with tempfile.TemporaryDirectory(prefix="dk_e2e_", ignore_cleanup_errors=True) as tmp_dir:
+        e2e_db_path = os.path.join(tmp_dir, "kutuphane.db")
+        e2e_lib_root = os.path.realpath(os.path.abspath(os.path.join(tmp_dir, "Dijital_Kutuphane")))
+        e2e_thumbs = os.path.realpath(os.path.abspath(os.path.join(tmp_dir, "thumbnails")))
+        e2e_archive = os.path.join(tmp_dir, "Kaldirilmis_PDFler")
+        e2e_config = os.path.join(tmp_dir, "config.json")
+        os.makedirs(e2e_lib_root, exist_ok=True)
+        os.makedirs(e2e_thumbs, exist_ok=True)
+        os.makedirs(e2e_archive, exist_ok=True)
 
-    # 1. Seed a real 3-page selectable vector PDF
-    pdf_hash = "1" * 64
-    pdf_path = os.path.join(LIBRARY_ROOT, "e2e_vector_test.pdf")
-    c = rl_canvas.Canvas(pdf_path)
-    for p in range(1, 4):
-        c.setFont("Helvetica-Bold", 16)
-        c.drawString(72, 740, f"Chapter {p}: Epistemology and Digital Libraries")
-        c.setFont("Helvetica", 12)
-        c.drawString(72, 705, f"Page {p} searchable test phrase: cogito ergo sum alpha_{p}.")
-        c.drawString(72, 680, "Continuous smooth reading verification line for browser rendering.")
-        c.showPage()
-    c.save()
+        monkeypatch.setattr(app_constants, "DATA_DIR", tmp_dir)
+        monkeypatch.setattr(app_constants, "LIBRARY_ROOT", e2e_lib_root)
+        monkeypatch.setattr(app_constants, "THUMBNAILS_DIR", e2e_thumbs)
+        monkeypatch.setattr(app_constants, "ARCHIVE_DIR", e2e_archive)
 
-    # 2. Seed a real multi-chapter Turkish EPUB (with embedded PNG image + footnote)
-    import io
+        monkeypatch.setattr(app_database, "DB_PATH", e2e_db_path)
+        monkeypatch.setattr(app_database, "LIBRARY_ROOT", e2e_lib_root)
+        monkeypatch.setattr(app_database, "THUMBNAILS_DIR", e2e_thumbs)
+        monkeypatch.setattr(app_database, "ARCHIVE_DIR", e2e_archive)
+        monkeypatch.setattr(app_database, "_tables_initialized", False)
 
-    from PIL import Image
+        monkeypatch.setattr(books_router, "LIBRARY_ROOT", e2e_lib_root)
+        monkeypatch.setattr(books_router, "THUMBNAILS_DIR", e2e_thumbs)
+        monkeypatch.setattr(app_task_queue, "LIBRARY_ROOT", e2e_lib_root)
 
-    png_buf = io.BytesIO()
-    Image.new("RGB", (24, 24), color=(150, 95, 55)).save(png_buf, format="PNG")
-    epub_hash = "2" * 64
-    epub_path = os.path.join(LIBRARY_ROOT, "e2e_turkce_kitap.epub")
-    with zipfile.ZipFile(epub_path, "w") as zf:
-        zf.writestr("mimetype", "application/epub+zip")
-        zf.writestr(
-            "META-INF/container.xml",
-            '<?xml version="1.0"?>'
-            '<container version="1.0" xmlns="urn:oasis:names:tc:opendocument:xmlns:container">'
-            '<rootfiles><rootfile full-path="OEBPS/content.opf" media-type="application/oebps-package+xml"/></rootfiles>'
-            "</container>",
-        )
-        zf.writestr(
-            "OEBPS/content.opf",
-            '<?xml version="1.0" encoding="utf-8"?>'
-            '<package xmlns="http://www.idpf.org/2007/opf" version="2.0">'
-            "<manifest>"
-            '<item id="c1" href="c1.xhtml" media-type="application/xhtml+xml"/>'
-            '<item id="fig1" href="fig1.png" media-type="image/png"/>'
-            "</manifest>"
-            '<spine><itemref idref="c1"/></spine>'
-            "</package>",
-        )
-        zf.writestr("OEBPS/fig1.png", png_buf.getvalue())
-        zf.writestr(
-            "OEBPS/c1.xhtml",
-            "<html><body><h1>Birinci Bölüm: Zaman ve Bellek</h1>"
-            '<p>Çağdaş düşünce tarihinde bellek ve zaman algısı üzerine derin bir inceleme<a href="#fn1" epub:type="noteref">1</a>.</p>'
-            '<img src="fig1.png" alt="Zaman Şeması"/>'
-            '<aside id="fn1" epub:type="footnote">1. Bergson, Madde ve Bellek, s. 44.</aside>'
-            "</body></html>",
-        )
+        monkeypatch.setattr(app_config, "CONFIG_PATH", e2e_config)
+        monkeypatch.setattr(app_config, "_cached_config", None)
+        monkeypatch.setattr(app_config, "_cached_config_mtime", 0.0)
 
-    import sqlite3
+        assert "veriler" not in os.path.normcase(app_database.DB_PATH)
+        asyncio.run(app_database.init_db_schema())
 
-    conn = sqlite3.connect(app_database.DB_PATH)
-    try:
-        conn.execute(
-            """
-            INSERT OR REPLACE INTO kitaplar
-            (kitap_adi, yazar, kategori, alt_kategori, ozet, anahtar_kelimeler, dosya_adi, dosya_hash, dosya_yolu, sayfa_sayisi, dosya_boyutu)
-            VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)
-            """,
-            (
-                "E2E Epistemology PDF",
-                "Rene Descartes",
-                "Felsefe",
-                "Epistemoloji",
-                "E2E tarayıcı doğrulama kitabı.",
-                "epistemoloji, cogito",
-                "e2e_vector_test.pdf",
-                pdf_hash,
-                pdf_path,
-                3,
-                os.path.getsize(pdf_path),
-            ),
-        )
-        conn.execute(
-            """
-            INSERT OR REPLACE INTO kitaplar
-            (kitap_adi, yazar, kategori, alt_kategori, ozet, anahtar_kelimeler, dosya_adi, dosya_hash, dosya_yolu, sayfa_sayisi, dosya_boyutu)
-            VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)
-            """,
-            (
-                "Zaman ve Bellek EPUB",
-                "Ahmet Hamdi",
-                "Edebiyat",
-                "Deneme",
-                "E2E Türkçe EPUB doğrulama eseri.",
-                "zaman, bellek",
-                "e2e_turkce_kitap.epub",
-                epub_hash,
-                epub_path,
-                1,
-                os.path.getsize(epub_path),
-            ),
-        )
-        conn.commit()
-    finally:
-        conn.close()
+        # 1. Seed a real 3-page selectable vector PDF inside isolated temp library
+        pdf_hash = "1" * 64
+        pdf_path = os.path.join(e2e_lib_root, "e2e_vector_test.pdf")
+        c = rl_canvas.Canvas(pdf_path)
+        for p in range(1, 4):
+            c.setFont("Helvetica-Bold", 16)
+            c.drawString(72, 740, f"Chapter {p}: Epistemology and Digital Libraries")
+            c.setFont("Helvetica", 12)
+            c.drawString(72, 705, f"Page {p} searchable test phrase: cogito ergo sum alpha_{p}.")
+            c.drawString(72, 680, "Continuous smooth reading verification line for browser rendering.")
+            c.showPage()
+        c.save()
 
-    port = _find_free_port()
-    config = uvicorn.Config(fastapi_app, host="127.0.0.1", port=port, log_level="warning")
-    server = uvicorn.Server(config)
-    thread = threading.Thread(target=server.run, daemon=True)
-    thread.start()
+        # 2. Seed a real multi-chapter Turkish EPUB (with embedded PNG image + footnote)
+        import io
 
-    deadline = time.time() + 10.0
-    while not server.started and time.time() < deadline:
-        time.sleep(0.05)
+        from PIL import Image
 
-    try:
-        yield f"http://127.0.0.1:{port}"
-    finally:
-        server.should_exit = True
-        thread.join(timeout=5.0)
+        png_buf = io.BytesIO()
+        Image.new("RGB", (24, 24), color=(150, 95, 55)).save(png_buf, format="PNG")
+        epub_hash = "2" * 64
+        epub_path = os.path.join(e2e_lib_root, "e2e_turkce_kitap.epub")
+        with zipfile.ZipFile(epub_path, "w") as zf:
+            zf.writestr("mimetype", "application/epub+zip")
+            zf.writestr(
+                "META-INF/container.xml",
+                '<?xml version="1.0"?>'
+                '<container version="1.0" xmlns="urn:oasis:names:tc:opendocument:xmlns:container">'
+                '<rootfiles><rootfile full-path="OEBPS/content.opf" media-type="application/oebps-package+xml"/></rootfiles>'
+                "</container>",
+            )
+            zf.writestr(
+                "OEBPS/content.opf",
+                '<?xml version="1.0" encoding="utf-8"?>'
+                '<package xmlns="http://www.idpf.org/2007/opf" version="2.0">'
+                "<manifest>"
+                '<item id="c1" href="c1.xhtml" media-type="application/xhtml+xml"/>'
+                '<item id="fig1" href="fig1.png" media-type="image/png"/>'
+                "</manifest>"
+                '<spine><itemref idref="c1"/></spine>'
+                "</package>",
+            )
+            zf.writestr("OEBPS/fig1.png", png_buf.getvalue())
+            zf.writestr(
+                "OEBPS/c1.xhtml",
+                "<html><body><h1>Birinci Bölüm: Zaman ve Bellek</h1>"
+                '<p>Çağdaş düşünce tarihinde bellek ve zaman algısı üzerine derin bir inceleme<a href="#fn1" epub:type="noteref">1</a>.</p>'
+                '<img src="fig1.png" alt="Zaman Şeması"/>'
+                '<aside id="fn1" epub:type="footnote">1. Bergson, Madde ve Bellek, s. 44.</aside>'
+                "</body></html>",
+            )
+
+        import sqlite3
+
+        conn = sqlite3.connect(e2e_db_path)
+        try:
+            conn.execute(
+                """
+                INSERT OR REPLACE INTO kitaplar
+                (kitap_adi, yazar, kategori, alt_kategori, ozet, anahtar_kelimeler, dosya_adi, dosya_hash, dosya_yolu, sayfa_sayisi, dosya_boyutu)
+                VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)
+                """,
+                (
+                    "E2E Epistemology PDF",
+                    "Rene Descartes",
+                    "Felsefe",
+                    "Epistemoloji",
+                    "E2E tarayıcı doğrulama kitabı.",
+                    "epistemoloji, cogito",
+                    "e2e_vector_test.pdf",
+                    pdf_hash,
+                    pdf_path,
+                    3,
+                    os.path.getsize(pdf_path),
+                ),
+            )
+            conn.execute(
+                """
+                INSERT OR REPLACE INTO kitaplar
+                (kitap_adi, yazar, kategori, alt_kategori, ozet, anahtar_kelimeler, dosya_adi, dosya_hash, dosya_yolu, sayfa_sayisi, dosya_boyutu)
+                VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)
+                """,
+                (
+                    "Zaman ve Bellek EPUB",
+                    "Ahmet Hamdi",
+                    "Edebiyat",
+                    "Deneme",
+                    "E2E Türkçe EPUB doğrulama eseri.",
+                    "zaman, bellek",
+                    "e2e_turkce_kitap.epub",
+                    epub_hash,
+                    epub_path,
+                    1,
+                    os.path.getsize(epub_path),
+                ),
+            )
+            conn.commit()
+        finally:
+            conn.close()
+
+        port = _find_free_port()
+        config = uvicorn.Config(fastapi_app, host="127.0.0.1", port=port, log_level="warning")
+        server = uvicorn.Server(config)
+        thread = threading.Thread(target=server.run, daemon=True)
+        thread.start()
+
+        deadline = time.time() + 10.0
+        while not server.started and time.time() < deadline:
+            time.sleep(0.05)
+
+        try:
+            yield f"http://127.0.0.1:{port}"
+        finally:
+            server.should_exit = True
+            thread.join(timeout=5.0)
 
 
 @pytest.mark.asyncio
