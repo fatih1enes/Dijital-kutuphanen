@@ -192,12 +192,16 @@ Tüm ortam değişkenleri [`.env.example`](.env.example) dosyasında belgelenmi�
 | `GEMINI_API_KEY` | Google Gemini bulut AI anahtarı *(Ayarlar menüsünden de tanımlanabilir)* | Boş |
 | `ALLOWED_ORIGINS` | CORS ve WebSocket için izinli kaynak adresler | `http://127.0.0.1:8000,http://localhost:8000,http://[::1]:8000` |
 | `COOKIE_SECURE` | HTTPS arkasında çalıştırırken `Secure` çerez bayrağı (`1` / `0`) | `0` |
-| `TRUST_PROXY` | Nginx, Caddy, Traefik veya Cloudflare arkasında `X-Forwarded-*` güveni | `False` |
+| `TRUST_PROXY` | Nginx, Caddy, Traefik veya Cloudflare arkasında `X-Forwarded-For` güveni | `False` |
+| `TRUSTED_PROXY_IPS` | `X-Forwarded-For` okunacak güvenilir proxy IP/CIDR listesi *(Docker örneği: `127.0.0.1,::1,172.16.0.0/12`)* | `127.0.0.1,::1` |
 | `ALLOW_UNPROTECTED_REMOTE_ACCESS` | Ağ erişimini bilerek şifresiz açma (**önerilmez**) | `False` |
 | `MAX_UPLOAD_MB` | Maksimum kitap yükleme boyutu (MB) | `250` |
 | `MAX_CONCURRENT_TASKS` | Eşzamanlı arka plan analiz işçisi sayısı | `1` |
 | `TELEGRAM_API_ID` / `TELEGRAM_API_HASH` | Telethon ile Telegram kitap senkronizasyonu kimlik bilgileri | Boş |
 | `LOG_LEVEL` | Günlükleme seviyesi (`DEBUG`, `INFO`, `WARNING`, `ERROR`) | `INFO` |
+
+> [!WARNING]
+> **Ters Proxy Güvenlik Notu:** Aynı makinede (`127.0.0.1`) Nginx/Caddy/Cloudflare Tunnel gibi bir ters proxy kullanırken `TRUST_PROXY=False` bırakırsanız uygulama proxy bağlantısını yerel soket sanıp şifresiz tam erişim verebilir. Ters proxy arkasında mutlaka `ACCESS_PASSWORD` belirleyin, `TRUST_PROXY=True` yapın ve proxy ayrı bir Docker konteynerindeyse `TRUSTED_PROXY_IPS=127.0.0.1,::1,172.16.0.0/12` şeklinde proxy ağını ekleyin.
 
 ---
 
@@ -396,7 +400,7 @@ The following backend services are exposed as REST endpoints (`/docs`) with test
 
 ### Security Model at a Glance
 
-When `ACCESS_PASSWORD` is empty, the server strictly permits physical loopback (`127.0.0.1` / `::1`) socket connections and rejects LAN/remote requests with `403`. Setting `ACCESS_PASSWORD` (via `.env` or *Settings > Security & Phone* in the web UI) enables signed `boot_id` session cookies, brute-force IP lockouts, and secure access across Docker, mobile QR handoff, and OPDS e-readers. If Telegram sync is enabled, never share `veriler/telegram.session` (it holds your active account session), and use the feature strictly for your own or permitted content.
+When `ACCESS_PASSWORD` is empty, the server strictly permits physical loopback (`127.0.0.1` / `::1`) socket connections and rejects LAN/remote requests with `403`. Setting `ACCESS_PASSWORD` (via `.env` or *Settings > Security & Phone* in the web UI) enables signed `boot_id` session cookies, brute-force IP lockouts, and secure access across Docker, mobile QR handoff, and OPDS e-readers. Behind a reverse proxy, always set `ACCESS_PASSWORD`, enable `TRUST_PROXY=True` (leaving it `False` on a same-host proxy exposes loopback trust), and list container/proxy CIDRs in `TRUSTED_PROXY_IPS` (e.g. `127.0.0.1,::1,172.16.0.0/12`). If Telegram sync is enabled, never share `veriler/telegram.session` (it holds your active account session), and use the feature strictly for your own or permitted content.
 
 ---
 

@@ -163,3 +163,151 @@ class TestLoginEndpointRateLimiting:
             assert "Çok fazla" in locked_res.json()["detail"]
 
         _clear_login_attempts("testclient")
+
+
+class TestTrustedProxySecurity:
+    """Tests for TRUSTED_PROXY_IPS, right-to-left X-Forwarded-For, and proxied local bypass protection."""
+
+    @staticmethod
+    def _make_request(
+        client_host: str,
+        headers: dict[str, str] | None = None,
+        path: str = "/api/books",
+    ):
+        from fastapi import Request
+
+        raw_headers = [(b"host", b"localhost:8000")]
+        for k, v in (headers or {}).items():
+            raw_headers.append((k.lower().encode("latin-1"), v.encode("latin-1")))
+        scope = {
+            "type": "http",
+            "method": "GET",
+            "path": path,
+            "headers": raw_headers,
+            "client": (client_host, 50000),
+            "session": {},
+        }
+        return Request(scope)
+
+    def test_trusted_proxy_spoofed_loopback_xff_does_not_grant_local_access(self, monkeypatch):
+        """Scenario (i): Attacker sending X-Forwarded-For: 127.0.0.1 behind a local proxy must not bypass auth."""
+        from app.auth import _get_client_host, _is_access_allowed, _is_local_request
+
+        monkeypatch.setenv("TRUST_PROXY", "true")
+        monkeypatch.setenv("TRUSTED_PROXY_IPS", "127.0.0.1,::1")
+        monkeypatch.setenv("ACCESS_PASSWORD", "StrongPassword123!")
+
+        spoofed_req = self._make_request(
+            client_host="127.0.0.1",
+            headers={"X-Forwarded-For": "127.0.0.1, 203.0.113.55"},
+        )
+        assert _is_local_request(spoofed_req) is False
+        assert _is_access_allowed(spoofed_req) is False
+        assert _get_client_host(spoofed_req) == "203.0.113.55"
+
+        # Even if X-Forwarded-For legitimately reports 127.0.0.1 through a proxy, it must not get passwordless local access
+        proxied_loopback = self._make_request(
+            client_host="127.0.0.1",
+            headers={"X-Forwarded-For": "127.0.0.1"},
+        )
+        assert _is_local_request(proxied_loopback) is False
+        assert _is_access_allowed(proxied_loopback) is False
+
+    @pytest.mark.asyncio
+    async def test_docker_bridge_trusted_proxy_isolates_distinct_client_ips_in_rate_limiter(
+        self, monkeypatch
+    ):
+        """Scenario (ii): Distinct clients behind a Docker bridge proxy must not share a single rate-limit bucket."""
+        import httpx
+
+        from app.auth import AUTH_STATE
+        from app.main import app as fastapi_app
+
+        AUTH_STATE["attempts"].clear()
+        monkeypatch.setenv("TRUST_PROXY", "true")
+        monkeypatch.setenv("TRUSTED_PROXY_IPS", "127.0.0.1,::1,172.16.0.0/12")
+        monkeypatch.setenv("ACCESS_PASSWORD", "CorrectPassword123!")
+
+        transport = httpx.ASGITransport(app=fastapi_app, client=("172.18.0.2", 50000))
+        async with httpx.AsyncClient(
+            transport=transport,
+            base_url="http://localhost:8000",
+            headers={"Origin": "http://localhost:8000"},
+        ) as client:
+            for i in range(5):
+                res = await client.post(
+                    "/api/auth/login",
+                    json={"password": "WrongPassword"},
+                    headers={"X-Forwarded-For": "198.51.100.10"},
+                )
+                assert res.status_code == 401, f"Attacker attempt {i + 1} should return 401"
+
+            attacker_locked = await client.post(
+                "/api/auth/login",
+                json={"password": "WrongPassword"},
+                headers={"X-Forwarded-For": "198.51.100.10"},
+            )
+            assert attacker_locked.status_code == 429
+
+            legit_res = await client.post(
+                "/api/auth/login",
+                json={"password": "CorrectPassword123!"},
+                headers={"X-Forwarded-For": "203.0.113.20"},
+            )
+            assert legit_res.status_code == 200
+
+        AUTH_STATE["attempts"].clear()
+
+    def test_untrusted_peer_cannot_spoof_xff_even_when_trust_proxy_enabled(self, monkeypatch):
+        """Requests from peers outside TRUSTED_PROXY_IPS must ignore X-Forwarded-For."""
+        from app.auth import _get_client_host
+
+        monkeypatch.setenv("TRUST_PROXY", "true")
+        monkeypatch.setenv("TRUSTED_PROXY_IPS", "127.0.0.1,::1")
+
+        req = self._make_request(
+            client_host="192.168.1.99",
+            headers={"X-Forwarded-For": "8.8.8.8"},
+        )
+        assert _get_client_host(req) == "192.168.1.99"
+
+    def test_multi_hop_trusted_proxies_scanned_right_to_left(self, monkeypatch):
+        """Multi-hop X-Forwarded-For must be scanned right-to-left and stop at first untrusted hop."""
+        from app.auth import _get_client_host
+
+        monkeypatch.setenv("TRUST_PROXY", "true")
+        monkeypatch.setenv("TRUSTED_PROXY_IPS", "127.0.0.1,172.16.0.0/12,10.0.0.5")
+
+        req = self._make_request(
+            client_host="172.18.0.2",
+            headers={"X-Forwarded-For": "1.1.1.1, 198.51.100.42, 10.0.0.5"},
+        )
+        assert _get_client_host(req) == "198.51.100.42"
+
+    def test_websocket_via_trusted_proxy_never_gets_passwordless_local_bypass(self, monkeypatch):
+        """WebSocket via trusted proxy must not get passwordless local bypass even when XFF starts with 127.0.0.1."""
+        from starlette.websockets import WebSocket
+
+        from app.main import _is_local_websocket
+
+        monkeypatch.setenv("TRUST_PROXY", "true")
+        monkeypatch.setenv("TRUSTED_PROXY_IPS", "127.0.0.1,::1")
+
+        scope = {
+            "type": "websocket",
+            "path": "/ws",
+            "headers": [
+                (b"host", b"localhost:8000"),
+                (b"x-forwarded-for", b"127.0.0.1, 203.0.113.55"),
+            ],
+            "client": ("127.0.0.1", 50000),
+        }
+
+        async def _noop_recv():
+            return {"type": "websocket.disconnect"}
+
+        async def _noop_send(_msg):
+            return None
+
+        ws = WebSocket(scope, receive=_noop_recv, send=_noop_send)
+        assert _is_local_websocket(ws) is False

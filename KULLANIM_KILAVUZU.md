@@ -170,6 +170,18 @@ Güvenlik gereği şifre belirlenmediğinde kütüphane yalnızca kendi bilgisay
 
 Hatalı giriş denemelerine karşı yerleşik **Brute-Force koruması** aktiftir (`5` hatalı denemede IP adresi `10` dakika kilitlenir).
 
+### Ters Proxy (Nginx, Traefik, Caddy) ve Docker Güvenliği
+Uygulamayı Nginx, Traefik, Caddy veya Cloudflare Tunnel arkasında yayınlarken `.env` dosyasında hem `ACCESS_PASSWORD` tanımlamalı hem de istemci IP'lerinin doğru ayrılması için proxy ayarlarını açmalısınız:
+
+```env
+ACCESS_PASSWORD=guclu_bir_parola
+TRUST_PROXY=True
+# Ayrı Docker konteynerindeki ters proxy için köprü alt ağını ekleyin:
+TRUSTED_PROXY_IPS=127.0.0.1,::1,172.16.0.0/12
+```
+
+> **⚠️ Önemli:** Ters proxy aynı makinede (`127.0.0.1`) çalışırken `TRUST_PROXY=False` bırakılırsa uygulama proxy bağlantısını doğrudan yerel bilgisayar isteği sanarak şifresiz erişime izin verebilir. Proxy arkasında her zaman `TRUST_PROXY=True` kullanın.
+
 ### Analiz ve Görsel Parametreleri
 ⚙️ **Ayarlar** panelinden analizde taranacak maksimum sayfa adedini *(varsayılan: `20` sayfa)*, OCR sayfa sınırını *(varsayılan: `20` sayfa)* ve kapak/görsel çözünürlük kalitesini dilediğiniz gibi özelleştirebilirsiniz.
 

@@ -495,16 +495,19 @@ def _is_valid_remote_token(ws_cookie: str) -> bool:
 
 
 def _is_local_websocket(websocket: WebSocket) -> bool:
-    """Check if WebSocket physically originates from localhost, honoring TRUST_PROXY."""
+    """Check if WebSocket physically originates from direct localhost socket (never via proxy)."""
+    from app.auth import (
+        _has_proxy_forwarding_headers,
+        _is_trust_proxy_enabled,
+        _is_trusted_proxy_host,
+    )
+
     ws_host = websocket.client.host if websocket.client else ""
     if not _is_local_host(ws_host):
         return False
-    trust_proxy = os.environ.get("TRUST_PROXY", "0").strip().lower() in ("1", "true", "yes")
-    if trust_proxy:
-        forwarded = websocket.headers.get("x-forwarded-for")
-        if forwarded:
-            first_hop = forwarded.split(",")[0].strip()
-            return _is_local_host(first_hop)
+    if _is_trust_proxy_enabled():
+        if _is_trusted_proxy_host(ws_host) or _has_proxy_forwarding_headers(websocket.headers):
+            return False
     return True
 
 

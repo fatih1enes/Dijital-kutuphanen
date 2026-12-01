@@ -1,5 +1,6 @@
 """Authentication and authorization functions."""
 
+import functools
 import ipaddress
 import os
 import secrets
@@ -66,27 +67,141 @@ def _is_unprotected_remote_allowed() -> bool:
     )
 
 
+DEFAULT_TRUSTED_PROXY_IPS = "127.0.0.1,::1"
+_PROXY_FORWARDED_HEADERS = (
+    "x-forwarded-for",
+    "forwarded",
+    "x-real-ip",
+    "x-forwarded-host",
+    "x-forwarded-proto",
+)
+
+
 def _is_local_host(host: str | None) -> bool:
     """Check if host is localhost."""
     return (host or "") in ("127.0.0.1", "::1", "localhost", "testclient")
 
 
-def _is_local_request(request: Request) -> bool:
-    """Check if request physically originates from localhost socket, immune to header spoofing."""
-    if not request.client or not request.client.host:
-        return False
-    if not _is_local_host(request.client.host):
-        return False
-    trust_proxy = os.environ.get("TRUST_PROXY", "0").strip().lower() in (
+def _is_trust_proxy_enabled() -> bool:
+    """Check if TRUST_PROXY is enabled in environment."""
+    return os.environ.get("TRUST_PROXY", "0").strip().lower() in (
         "1",
         "true",
         "yes",
     )
-    if trust_proxy:
-        forwarded = request.headers.get("x-forwarded-for")
-        if forwarded:
-            first_hop = forwarded.split(",")[0].strip()
-            return _is_local_host(first_hop)
+
+
+def _normalize_ip_obj(
+    raw_host: str | None,
+) -> ipaddress.IPv4Address | ipaddress.IPv6Address | None:
+    """Parse an IP literal (stripping IPv6 brackets/ports and mapping IPv4-mapped IPv6)."""
+    candidate = str(raw_host or "").strip()
+    if not candidate:
+        return None
+    if candidate.startswith("["):
+        end_idx = candidate.find("]")
+        if end_idx == -1:
+            return None
+        candidate = candidate[1:end_idx]
+    elif candidate.count(":") == 1 and "." in candidate:
+        candidate = candidate.split(":", 1)[0]
+    try:
+        ip_obj = ipaddress.ip_address(candidate)
+    except ValueError:
+        return None
+    if isinstance(ip_obj, ipaddress.IPv6Address) and ip_obj.ipv4_mapped is not None:
+        return ip_obj.ipv4_mapped
+    return ip_obj
+
+
+@functools.lru_cache(maxsize=16)
+def _parse_trusted_proxy_specs(
+    raw_spec: str,
+) -> tuple[
+    tuple[ipaddress.IPv4Network | ipaddress.IPv6Network, ...],
+    frozenset[str],
+]:
+    """Parse comma-separated trusted proxy IPs, CIDRs, or hostnames."""
+    effective = raw_spec.strip() or DEFAULT_TRUSTED_PROXY_IPS
+    networks: list[ipaddress.IPv4Network | ipaddress.IPv6Network] = []
+    hostnames: set[str] = set()
+    for item in effective.split(","):
+        token = item.strip()
+        if not token:
+            continue
+        if token.startswith("[") and token.endswith("]"):
+            token = token[1:-1]
+        try:
+            net = ipaddress.ip_network(token, strict=False)
+            if (
+                isinstance(net, ipaddress.IPv6Network)
+                and net.network_address.ipv4_mapped is not None
+                and net.prefixlen >= 96
+            ):
+                mapped_prefix = net.prefixlen - 96
+                net = ipaddress.ip_network(
+                    f"{net.network_address.ipv4_mapped}/{mapped_prefix}", strict=False
+                )
+            networks.append(net)
+        except ValueError:
+            hostnames.add(token.lower())
+    return tuple(networks), frozenset(hostnames)
+
+
+def _is_trusted_proxy_host(host: str | None, raw_spec: str | None = None) -> bool:
+    """Return True if peer host matches configured TRUSTED_PROXY_IPS."""
+    cleaned = str(host or "").strip()
+    if not cleaned:
+        return False
+    spec = raw_spec if raw_spec is not None else os.environ.get("TRUSTED_PROXY_IPS", "")
+    networks, hostnames = _parse_trusted_proxy_specs(spec)
+    ip_obj = _normalize_ip_obj(cleaned)
+    if ip_obj is not None:
+        return any(ip_obj.version == net.version and ip_obj in net for net in networks)
+    return cleaned.lower() in hostnames
+
+
+def _has_proxy_forwarding_headers(headers: Any) -> bool:
+    """Return True if standard reverse-proxy forwarding headers are present on request."""
+    if not headers:
+        return False
+    return any(str(headers.get(h) or "").strip() for h in _PROXY_FORWARDED_HEADERS)
+
+
+def _resolve_forwarded_client_ip(
+    forwarded_header: str | None, raw_spec: str | None = None
+) -> str | None:
+    """Resolve client IP from X-Forwarded-For scanning right-to-left past trusted proxies."""
+    raw_xff = str(forwarded_header or "").strip()
+    if not raw_xff:
+        return None
+    hops = [part.strip() for part in raw_xff.split(",") if part.strip()]
+    if not hops:
+        return None
+    last_trusted: str | None = None
+    for hop in reversed(hops):
+        ip_obj = _normalize_ip_obj(hop)
+        if ip_obj is None:
+            return None
+        ip_str = str(ip_obj)
+        if _is_trusted_proxy_host(ip_str, raw_spec=raw_spec):
+            last_trusted = ip_str
+            continue
+        return ip_str
+    return last_trusted
+
+
+def _is_local_request(request: Request) -> bool:
+    """Check if request physically originates from direct localhost socket (never via proxy)."""
+    if not request.client or not request.client.host:
+        return False
+    if not _is_local_host(request.client.host):
+        return False
+    if _is_trust_proxy_enabled():
+        if _is_trusted_proxy_host(request.client.host) or _has_proxy_forwarding_headers(
+            request.headers
+        ):
+            return False
     return True
 
 
@@ -97,19 +212,15 @@ def _get_boot_id() -> str:
 
 
 def _get_client_host(request: Request) -> str:
-    """Get client host from request, extracting X-Forwarded-For only when TRUST_PROXY is enabled and request is from trusted proxy."""
+    """Get client host, resolving X-Forwarded-For right-to-left only from TRUSTED_PROXY_IPS."""
     if not request.client or not request.client.host:
         return "unknown"
-    trust_proxy = os.environ.get("TRUST_PROXY", "0").strip().lower() in (
-        "1",
-        "true",
-        "yes",
-    )
-    if trust_proxy and _is_local_host(request.client.host):
-        forwarded = request.headers.get("x-forwarded-for")
-        if forwarded:
-            return forwarded.split(",")[0].strip()
-    return str(request.client.host)
+    peer_host = str(request.client.host)
+    if _is_trust_proxy_enabled() and _is_trusted_proxy_host(peer_host):
+        resolved = _resolve_forwarded_client_ip(request.headers.get("x-forwarded-for"))
+        if resolved:
+            return resolved
+    return peer_host
 
 
 def _prune_attempts(times: list[float], now_ts: float) -> list[float]:
