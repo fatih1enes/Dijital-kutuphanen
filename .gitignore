@@ -51,6 +51,7 @@ dist/
 # Editor, AI Agent, and OS metadata
 .agents/
 .codebase-memory/
+AGENTS.md
 .vscode/
 .idea/
 .DS_Store

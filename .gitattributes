@@ -16,3 +16,11 @@
 *.ico binary
 *.svg text eol=lf
 *.db binary
+*.woff2 binary
+*.ttf binary
+*.pfb binary
+*.bcmap binary
+*.webp binary
+
+# Üçüncü parti yerelleştirilmiş kütüphaneleri GitHub dil istatistiklerinden ve PR farklarından hariç tut
+static/vendor/** linguist-vendored
