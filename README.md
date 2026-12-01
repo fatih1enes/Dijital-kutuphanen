@@ -16,20 +16,6 @@ PDF, EPUB ve TXT arşivlerinizi kendi bilgisayarınızda veya sunucunuzda saklar
 
 ---
 
-### Arayüzden Kareler
-
-<p align="center">
-  <img src="docs/screenshots/calisma-alani-rag.png" alt="Okuma Çalışma Alanı ve Kanıt Balonlu RAG Asistanı" width="100%">
-  <br>
-  <em>Okuma Çalışma Alanı: Piksel keskinliğinde PDF sunumu, tıklanabilir sayfa referansları ve anlık <b>Kanıt Önizleme</b> balonu</em>
-</p>
-
-| Editoryal Kütüphane Vitrini ("Kâğıt ve Mürekkep") | Gece Okuma Yüzeyi ve İçindekiler Çekmecesi |
-| :---: | :---: |
-| <img src="docs/screenshots/kutuphane-vitrin.png" alt="Dijital Kütüphane Vitrin Arayüzü" width="100%"> | <img src="docs/screenshots/gece-okuma-yuzeyi.png" alt="Gece Okuma Yüzeyi ve İçindekiler" width="100%"> |
-
----
-
 ## Bir Bakışta Dijital Kütüphane
 
 | Temel İlke | Mimari Yaklaşım |
