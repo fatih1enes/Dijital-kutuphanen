@@ -54,12 +54,14 @@ def clean_html_content(raw_html: str) -> str:
 
 
 MAX_EPUB_ENTRY_BYTES = 20 * 1024 * 1024  # 20 MB ceiling to prevent decompression bombs
+_ZIP_READ_CHUNK_BYTES = 64 * 1024
+_ALLOWED_ZIP_COMPRESS_TYPES = frozenset({zipfile.ZIP_STORED, zipfile.ZIP_DEFLATED})
 
 
 def safe_read_zip_entry(
     z: zipfile.ZipFile, entry_name: str, max_bytes: int = MAX_EPUB_ENTRY_BYTES
 ) -> bytes | None:
-    """Safely read a zip entry, rejecting decompression bombs exceeding max_bytes."""
+    """Safely read a zip entry by enforcing a real streaming byte cap against decompression bombs."""
     try:
         info = z.getinfo(entry_name)
         if info.file_size > max_bytes:
@@ -69,7 +71,33 @@ def safe_read_zip_entry(
                 f"EPUB girdisi güvenlik limitini aşıyor ({info.file_size} > {max_bytes}), atlandı: {entry_name}",
             )
             return None
-        return z.read(entry_name)
+        if info.compress_type not in _ALLOWED_ZIP_COMPRESS_TYPES:
+            log_event(
+                "epub",
+                "WARNING",
+                f"Desteklenmeyen EPUB sıkıştırma türü ({info.compress_type}), atlandı: {entry_name}",
+            )
+            return None
+
+        chunks: list[bytes] = []
+        total_bytes = 0
+        with z.open(entry_name, "r") as entry_stream:
+            while True:
+                remaining = max_bytes - total_bytes
+                read_size = max(1, min(_ZIP_READ_CHUNK_BYTES, remaining + 1))
+                chunk = entry_stream.read(read_size)
+                if not chunk:
+                    break
+                total_bytes += len(chunk)
+                if total_bytes > max_bytes:
+                    log_event(
+                        "epub",
+                        "WARNING",
+                        f"EPUB girdisi okuma sırasında boyut limitini aştı ({total_bytes} > {max_bytes}), reddedildi: {entry_name}",
+                    )
+                    return None
+                chunks.append(chunk)
+        return b"".join(chunks)
     except Exception as e:
         log_event("epub", "WARNING", f"EPUB girdisi okunamadı ({entry_name}): {e}")
         return None

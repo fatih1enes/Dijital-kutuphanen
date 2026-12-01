@@ -1,6 +1,8 @@
 """Unit tests for app.epub module."""
 
+import copy
 import os
+import struct
 import zipfile
 from io import BytesIO
 
@@ -12,6 +14,7 @@ from app.epub import (
     extract_cover_from_epub,
     extract_text_from_epub,
     extract_text_from_txt,
+    safe_read_zip_entry,
 )
 
 
@@ -176,3 +179,46 @@ def test_extract_cover_from_epub_no_cover(tmp_path):
     file_hash = "epub_no_cover_hash"
     success = extract_cover_from_epub(epub_file, file_hash)
     assert success is False
+
+
+def test_safe_read_zip_entry_rejects_binary_spoofed_zip_header():
+    """Spoofed header declaring 10 bytes for a 5000-byte payload must be rejected."""
+    bio = BytesIO()
+    with zipfile.ZipFile(bio, "w", compression=zipfile.ZIP_DEFLATED) as zf:
+        zf.writestr("spoofed.xhtml", b"<p>" + (b"A" * 5000) + b"</p>")
+
+    raw = bytearray(bio.getvalue())
+    lfh_idx = raw.find(b"PK\x03\x04")
+    cdh_idx = raw.find(b"PK\x01\x02")
+    assert lfh_idx != -1 and cdh_idx != -1
+    struct.pack_into("<I", raw, lfh_idx + 22, 10)
+    struct.pack_into("<I", raw, cdh_idx + 24, 10)
+
+    with zipfile.ZipFile(BytesIO(bytes(raw)), "r") as zf:
+        assert zf.getinfo("spoofed.xhtml").file_size == 10
+        assert safe_read_zip_entry(zf, "spoofed.xhtml", max_bytes=200) is None
+
+
+def test_safe_read_zip_entry_stops_at_actual_stream_byte_limit(monkeypatch):
+    """Streaming counter must reject payloads exceeding max_bytes even if header size is small."""
+    bio = BytesIO()
+    payload = b"X" * 50_000
+    with zipfile.ZipFile(bio, "w", compression=zipfile.ZIP_DEFLATED) as zf:
+        zf.writestr("stream_bomb.xhtml", payload)
+        zf.writestr("lzma_entry.xhtml", b"small", compress_type=zipfile.ZIP_LZMA)
+
+    bio.seek(0)
+    with zipfile.ZipFile(bio, "r") as zf:
+        assert safe_read_zip_entry(zf, "stream_bomb.xhtml", max_bytes=60_000) == payload
+        assert safe_read_zip_entry(zf, "lzma_entry.xhtml", max_bytes=1024) is None
+
+        orig_getinfo = zf.getinfo
+
+        def spoofed_getinfo(name: str):
+            info = copy.copy(orig_getinfo(name))
+            info.file_size = 10
+            return info
+
+        monkeypatch.setattr(zf, "getinfo", spoofed_getinfo)
+        monkeypatch.setattr(zf, "open", lambda *_args, **_kwargs: BytesIO(payload))
+        assert safe_read_zip_entry(zf, "stream_bomb.xhtml", max_bytes=500) is None
