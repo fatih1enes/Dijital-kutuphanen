@@ -211,8 +211,101 @@ class TestXSSSanitization:
         assert "return esc(text).replaceAll('\\n', '<br>');" in source
 
     def test_html_escaping_in_markdown(self):
-        """Runtime JS parseMarkdown/DOMPurify test requires a JS engine decision; skip rather than simulate in Python."""
-        pytest.skip(
-            "Gerçek static/js/api.js parseMarkdown/DOMPurify çalışma zamanı testi saf Python'da "
-            "çalıştırılamaz; JS test motoru seçimi (Node vm / Playwright / quickjs) bekleniyor."
+        """Run real static/js/api.js esc() and DOMPurify-absent parseMarkdown() fail-safe inside Node vm."""
+        import json
+        import shutil
+        import subprocess
+        from pathlib import Path
+
+        node_bin = shutil.which("node")
+        if not node_bin:
+            pytest.skip(
+                "Node.js (node) ikilisi bulunamadı; gerçek static/js/api.js çalışma zamanı testi atlandı."
+            )
+
+        # Not: Bu test gerçek static/js/state.js ve static/js/api.js kodunu Node.js yerleşik `vm`
+        # modülü içinde çalıştırarak `esc()` fonksiyonunu ve `window.DOMPurify` yokken devreye giren
+        # fail-safe kaçış dalını doğrudan sınar; tarayıcıda CDN'den yüklenen `marked` ve `DOMPurify`
+        # kütüphanelerinin kendisini sınamaz.
+        repo_root = Path(__file__).resolve().parent.parent
+        xss_payloads = [
+            "<script>alert('XSS')</script>",
+            "<img src=x onerror=\"fetch('/api/settings')\">",
+            '<iframe src="javascript:alert(1)"></iframe>',
+            "<svg/onload=alert(1)>",
+            "`şablon ${enjeksiyon}`",
+        ]
+        js_harness = f"""
+const fs = require('fs');
+const vm = require('vm');
+const sandbox = {{
+  window: {{}},
+  document: {{
+    getElementById: () => null,
+    querySelector: () => null,
+    querySelectorAll: () => [],
+    addEventListener: () => {{}}
+  }},
+  localStorage: {{ getItem: () => null, setItem: () => {{}}, removeItem: () => {{}} }},
+  location: {{ origin: 'http://127.0.0.1:8000', protocol: 'http:', host: '127.0.0.1:8000' }},
+  navigator: {{ onLine: true }},
+  console,
+  setTimeout,
+  clearTimeout,
+  encodeURIComponent,
+  decodeURIComponent,
+  URLSearchParams,
+  crypto: {{ randomUUID: () => 'test-uuid' }},
+}};
+sandbox.window = sandbox;
+sandbox.globalThis = sandbox;
+vm.runInNewContext(fs.readFileSync('static/js/state.js', 'utf8'), sandbox, {{ filename: 'state.js' }});
+vm.runInNewContext(fs.readFileSync('static/js/api.js', 'utf8'), sandbox, {{ filename: 'api.js' }});
+
+const payloads = {json.dumps(xss_payloads)};
+const results = payloads.map((payload) => {{
+  sandbox.window.marked = undefined;
+  sandbox.window.DOMPurify = undefined;
+  const plainFallback = sandbox.window.parseMarkdown(payload);
+
+  // marked ham HTML döndürse bile DOMPurify yokken fail-safe dalı ham HTML'i reddedip esc() uygulamalıdır
+  sandbox.window.marked = {{ parse: (t) => t }};
+  sandbox.window.DOMPurify = undefined;
+  const markedFailSafe = sandbox.window.parseMarkdown(payload);
+
+  return {{
+    payload,
+    esc: sandbox.window.esc(payload),
+    plainFallback,
+    markedFailSafe,
+  }};
+}});
+process.stdout.write(JSON.stringify(results));
+"""
+        proc = subprocess.run(
+            [node_bin, "-e", js_harness],
+            cwd=str(repo_root),
+            capture_output=True,
+            text=True,
+            encoding="utf-8",
+            timeout=10,
+            check=True,
         )
+        results = json.loads(proc.stdout)
+        assert len(results) == len(xss_payloads)
+
+        for entry in results:
+            for output in (entry["esc"], entry["plainFallback"], entry["markedFailSafe"]):
+                assert "<script>" not in output
+                assert "<img" not in output
+                assert "<iframe" not in output
+                assert "<svg" not in output
+            if "<" in entry["payload"]:
+                assert "&lt;" in entry["esc"]
+                assert "&lt;" in entry["plainFallback"]
+                assert "&lt;" in entry["markedFailSafe"]
+            if "`" in entry["payload"]:
+                assert "&#096;" in entry["esc"]
+                assert "&#036;" in entry["esc"]
+                assert "&#096;" in entry["markedFailSafe"]
+                assert "&#036;" in entry["markedFailSafe"]
