@@ -130,8 +130,26 @@ STANDARD_CATEGORIES = [
 # Logging
 MAX_LOGS = 1000
 
-# Create directories
-os.makedirs(LIBRARY_ROOT, exist_ok=True)
-os.makedirs(ARCHIVE_DIR, exist_ok=True)
-os.makedirs(THUMBNAILS_DIR, exist_ok=True)
-os.makedirs(os.path.join(DATA_DIR, "logs"), exist_ok=True)
+def _ensure_runtime_dirs() -> None:
+    """Create persistent runtime subdirectories, warning cleanly if bind-mount permissions deny write."""
+    import logging
+
+    log = logging.getLogger(__name__)
+    for path in (
+        LIBRARY_ROOT,
+        ARCHIVE_DIR,
+        THUMBNAILS_DIR,
+        os.path.join(DATA_DIR, "logs"),
+    ):
+        try:
+            os.makedirs(path, exist_ok=True)
+        except OSError as exc:
+            log.warning(
+                "Veri dizini oluşturulamadı (%s): %s — Docker bind mount kullanıyorsanız "
+                "host üzerinde 'sudo chown -R 1000:1000 ./veriler' çalıştırın.",
+                path,
+                exc,
+            )
+
+
+_ensure_runtime_dirs()

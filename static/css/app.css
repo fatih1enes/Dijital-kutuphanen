@@ -1,12 +1,14 @@
 /**
- * Dijital Kütüphane — Tek Giriş Noktalı CSS Katman Mimarisi
+ * Dijital Kütüphane — Referans CSS Katman Giriş Noktası
+ * Not: `templates/kutuphane.html` ve `templates/login.html` paralel yükleme için
+ * `<style>@layer a11y, legacy, tokens, design, motion;</style>` sonrasında bu 4 dosyayı doğrudan linkler.
  * Katman önceliği (düşükten yükseğe): a11y -> legacy -> tokens -> design -> motion
- * Not: !important önceliği ters olduğu için `a11y` (prefers-reduced-motion) tüm katmanlardaki !important kurallarını ezer.
+ * (`!important` önceliği ters olduğu için `a11y` katmanı tüm diğer katmanlardaki `!important` kurallarını ezer.)
  */
 
 @layer a11y, legacy, tokens, design, motion;
 
-@import url("./style.css?v=2026112801");
-@import url("./tokens.css?v=2026112801");
-@import url("./design.css?v=2026112801");
-@import url("./motion.css?v=2026112801");
+@import url("./style.css?v=2026120101");
+@import url("./tokens.css?v=2026120101");
+@import url("./design.css?v=2026120101");
+@import url("./motion.css?v=2026120101");

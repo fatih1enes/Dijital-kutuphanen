@@ -1,15 +1,8 @@
 /* ═══════════ sw.js — Dijital Kütüphane PWA Service Worker ═══════════ */
-const CACHE_NAME = 'dijital-kutuphane-v2026112801';
-const CDN_CACHE_NAME = 'dijital-kutuphane-cdn-v2';
+const CACHE_NAME = 'dijital-kutuphane-v2026120101';
 const PERSISTENT_CACHES = new Set([
   CACHE_NAME,
-  'dijital-kutuphane-vault-v1',
-  CDN_CACHE_NAME
-]);
-const CDN_HOSTS = new Set([
-  'cdnjs.cloudflare.com',
-  'fonts.googleapis.com',
-  'fonts.gstatic.com'
+  'dijital-kutuphane-vault-v1'
 ]);
 const STATIC_ASSETS = [
   '/',
@@ -19,7 +12,28 @@ const STATIC_ASSETS = [
   '/static/css/tokens.css',
   '/static/css/design.css',
   '/static/css/motion.css',
-  '/static/css/app.css',
+  '/static/vendor/fonts/fonts.css',
+  '/static/vendor/fonts/geist-mono-normal-400-latin-5039f502.woff2',
+  '/static/vendor/fonts/geist-mono-normal-400-latin-ext-cf4258e2.woff2',
+  '/static/vendor/fonts/geist-normal-300-latin-553cbc16.woff2',
+  '/static/vendor/fonts/geist-normal-300-latin-ext-1ea7c16f.woff2',
+  '/static/vendor/fonts/instrument-serif-italic-400-latin-0d985700.woff2',
+  '/static/vendor/fonts/instrument-serif-italic-400-latin-ext-ad94e084.woff2',
+  '/static/vendor/fonts/instrument-serif-normal-400-latin-05103e2a.woff2',
+  '/static/vendor/fonts/instrument-serif-normal-400-latin-ext-41fe32a0.woff2',
+  '/static/vendor/fonts/newsreader-italic-400-latin-38d7d7c6.woff2',
+  '/static/vendor/fonts/newsreader-italic-400-latin-ext-e73882aa.woff2',
+  '/static/vendor/fonts/newsreader-normal-400-latin-0aa0ffe3.woff2',
+  '/static/vendor/fonts/newsreader-normal-400-latin-ext-2ea959f8.woff2',
+  '/static/vendor/fontawesome/css/all.min.css',
+  '/static/vendor/fontawesome/webfonts/fa-brands-400.woff2',
+  '/static/vendor/fontawesome/webfonts/fa-regular-400.woff2',
+  '/static/vendor/fontawesome/webfonts/fa-solid-900.woff2',
+  '/static/vendor/fontawesome/webfonts/fa-v4compatibility.woff2',
+  '/static/vendor/pdfjs/pdf.min.js',
+  '/static/vendor/pdfjs/pdf.worker.min.js',
+  '/static/vendor/marked/marked.min.js',
+  '/static/vendor/dompurify/purify.min.js',
   '/static/js/state.js',
   '/static/js/motion.js',
   '/static/js/api.js',
@@ -78,31 +92,6 @@ async function handleNavigationFetch(request) {
   }
 }
 
-async function handleCdnAssetFetch(request) {
-  const cache = await caches.open(CDN_CACHE_NAME);
-  const cached = await cache.match(request);
-  if (cached) {
-    if (cached.type === 'opaque' && request.mode === 'cors') {
-      try {
-        await cache.delete(request);
-      } catch (_delErr) {}
-    } else {
-      return cached;
-    }
-  }
-  try {
-    const resp = await fetch(request);
-    if (resp && resp.status === 200 && resp.type !== 'opaque') {
-      try {
-        await cache.put(request, resp.clone());
-      } catch (_putErr) {}
-    }
-    return resp;
-  } catch {
-    return Response.error();
-  }
-}
-
 async function handleStaticAssetFetch(request) {
   try {
     const exactCached = await caches.match(request);
@@ -134,11 +123,6 @@ self.addEventListener('fetch', (event) => {
   }
 
   const url = new URL(req.url);
-  if (CDN_HOSTS.has(url.hostname)) {
-    event.respondWith(handleCdnAssetFetch(req));
-    return;
-  }
-
   if (url.origin !== self.location.origin) {
     return;
   }

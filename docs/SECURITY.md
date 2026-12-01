@@ -16,9 +16,9 @@ If you discover a security vulnerability in this project, please report it respo
 
 **Do NOT** open a public issue for security vulnerabilities.
 
-Instead, please report security vulnerabilities privately via [GitHub Private Vulnerability Reporting](https://github.com/fatih1enes/Dijital-D-t-phanen/security/advisories/new).
+Instead, please report security vulnerabilities privately via [GitHub Private Vulnerability Reporting](https://github.com/fatih1enes/Dijital-kutuphanen/security/advisories/new).
 
-If Private Vulnerability Reporting is not accessible, you may open a confidential advisory request or contact the maintainers via [GitHub Security](https://github.com/fatih1enes/Dijital-D-t-phanen/security).
+If Private Vulnerability Reporting is not accessible, you may open a confidential advisory request or contact the maintainers via [GitHub Security](https://github.com/fatih1enes/Dijital-kutuphanen/security).
 
 Include the following information:
 
@@ -87,7 +87,7 @@ Dijital Kütüphane includes the following security features:
 
 ### Security Audits
 
-If you're interested in conducting a security audit of this project, please contact the maintainers via [GitHub Security Advisories](https://github.com/fatih1enes/Dijital-D-t-phanen/security/advisories) first to coordinate.
+If you're interested in conducting a security audit of this project, please contact the maintainers via [GitHub Security Advisories](https://github.com/fatih1enes/Dijital-kutuphanen/security/advisories) first to coordinate.
 
 ## Security Advisories
 

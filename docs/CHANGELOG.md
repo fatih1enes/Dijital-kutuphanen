@@ -24,7 +24,7 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 ## [1.0.0] - 2026-11-08
 
 ### Added
-- **ChromaGuard™ Akıllı Okuma Yüzeyi**: Göz yorgunluğunu önleyen Gündüz, Sepya, E-Ink ve Gece renk modları; ortam ışığına duyarlı dinamik kontrast, parlaklık optimizasyonu ve özelleştirilebilir tipografi.
+- **Dört Okuma Yüzeyi ve Tipografi**: Göz yorgunluğunu azaltan Gündüz, Sepya, E-Ink ve Gece okuma modları; gece modunda sayfa tuvali için anında karanlık piksel dönüşümü ve özelleştirilebilir tipografi.
 - **OPDS 1.2 Kataloğu**: KOReader, Moon+ Reader, Apple Books ve uyumlu e-okuyucu cihazlar için standart kablosuz katalog beslemesi (`/opds`).
 - **Gemini Cascade Mimarisi**: Google Gemini modelleri (`gemini-3.8-flash` → `gemini-3.5-flash-lite`) arasında akıllı yedekleme zinciri (fallback chain) ve HTTP 429 kota aşımlarına karşı üstel geri çekilmeli otomatik yeniden deneme toleransı.
 - **Mobil Handoff**: Masaüstünde okunan kitabın sayfasını QR kod ile anında mobil cihaza aktarma ve okumaya mobilde kalınan yerden kesintisiz devam edebilme.

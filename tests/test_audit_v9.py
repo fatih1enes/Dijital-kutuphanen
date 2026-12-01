@@ -156,9 +156,10 @@ class TestAuditV9Enhancements:
         assert len(group["items"]) == 2
 
     def test_pwa_manifest_and_sw_assets(self):
-        """Verify PWA manifest.json and sw.js exist and are valid."""
+        """Verify PWA manifest.json, sw.js precache entries, and zero external CDNs."""
         import json
         import os
+        import re
 
         manifest_path = os.path.join("static", "manifest.json")
         sw_path = os.path.join("static", "sw.js")
@@ -172,6 +173,30 @@ class TestAuditV9Enhancements:
         assert manifest_data.get("name") == "Dijital Kütüphane"
         assert manifest_data.get("display") == "standalone"
         assert len(manifest_data.get("icons", [])) > 0
+
+        with open(sw_path, encoding="utf-8") as f:
+            sw_text = f.read()
+
+        match = re.search(r"const\s+STATIC_ASSETS\s*=\s*\[(.*?)\];", sw_text, flags=re.S)
+        assert match is not None, "STATIC_ASSETS array not found in sw.js"
+        entries = re.findall(r"'([^']+)'", match.group(1))
+        assert len(entries) >= 20
+        for asset in entries:
+            if asset.startswith("/static/"):
+                disk_path = asset.lstrip("/")
+                assert os.path.isfile(disk_path), f"Missing sw.js precache asset on disk: {disk_path}"
+
+        for rel_path in (
+            os.path.join("templates", "kutuphane.html"),
+            os.path.join("templates", "login.html"),
+            os.path.join("static", "js", "workspace_state.js"),
+            os.path.join("static", "js", "ui_logs.js"),
+            sw_path,
+        ):
+            with open(rel_path, encoding="utf-8") as f:
+                content = f.read()
+            for forbidden in ("cdnjs.cloudflare.com", "fonts.googleapis.com", "fonts.gstatic.com"):
+                assert forbidden not in content, f"External CDN {forbidden} found in {rel_path}"
 
     @pytest.mark.asyncio
     async def test_pdf_compressor_service_guard(self):

@@ -1267,10 +1267,7 @@
       if (_xlsxLoadPromise) return _xlsxLoadPromise;
       _xlsxLoadPromise = new Promise((resolve, reject) => {
         const script = document.createElement('script');
-        script.src = 'https://cdnjs.cloudflare.com/ajax/libs/xlsx/0.18.5/xlsx.full.min.js';
-        script.integrity = 'sha512-r22gChDnGvBylk90+2e/ycr3RVrDi8DIOkIGNhJlKfuyQM4tIRAI062MaV8sfjQKYVGjOBaZBOA87z+IhZE9DA==';
-        script.crossOrigin = 'anonymous';
-        script.referrerPolicy = 'no-referrer';
+        script.src = '/static/vendor/xlsx/xlsx.full.min.js?v=2026120101';
         script.onload = () => resolve(window.XLSX);
         script.onerror = () => {
           _xlsxLoadPromise = null;

@@ -1,7 +1,7 @@
 # Dijital Kütüphane
 
-[![CI](https://github.com/fatih1enes/Dijital-kutuphanen/actions/workflows/ci.yml/badge.svg)](.github/workflows/ci.yml)
-[![Docker](https://github.com/fatih1enes/Dijital-kutuphanen/actions/workflows/docker.yml/badge.svg)](.github/workflows/docker.yml)
+[![CI](https://github.com/fatih1enes/Dijital-kutuphanen/actions/workflows/ci.yml/badge.svg)](https://github.com/fatih1enes/Dijital-kutuphanen/actions/workflows/ci.yml)
+[![Docker](https://github.com/fatih1enes/Dijital-kutuphanen/actions/workflows/docker.yml/badge.svg)](https://github.com/fatih1enes/Dijital-kutuphanen/actions/workflows/docker.yml)
 [![License: MIT](https://img.shields.io/badge/License-MIT-blue.svg)](LICENSE)
 [![Python](https://img.shields.io/badge/Python-3.10%20%7C%203.11%20%7C%203.12%20%7C%203.13-3776AB.svg?logo=python&logoColor=white)](https://www.python.org/)
 [![FastAPI](https://img.shields.io/badge/FastAPI-0.115%2B-009688.svg?logo=fastapi&logoColor=white)](https://fastapi.tiangolo.com/)
@@ -20,9 +20,9 @@ PDF, EPUB ve TXT arşivlerinizi kendi bilgisayarınızda veya sunucunuzda saklar
 
 | Temel İlke | Mimari Yaklaşım |
 | :--- | :--- |
-| **%100 Yerel Veri Sahipliği** | Kitaplarınız, kapak görselleriniz, vurgularınız, notlarınız ve SQLite veritabanınız yalnızca yerel `veriler/` dizininde tutulur; üçüncü parti bulut depolamaya veya telemetriye bağımlı değildir. |
+| **%100 Yerel Veri ve Arayüz** | Kitaplarınız, kapak görselleriniz, vurgularınız, notlarınız ve SQLite veritabanınız yalnızca yerel `veriler/` dizininde tutulur. `pdf.js`, `marked`, `DOMPurify`, `xlsx`, Font Awesome ve yazı tipleri `static/vendor/` altında yerel olarak sunulur; harici CDN isteği veya telemetri yoktur. |
 | **Hibrit Yapay Zeka (Bulut + Çevrimdışı)** | İster **Google Gemini Cascade** (ücretsiz katman dostu, 5 kademeli otomatik model yedekleme zinciri) ister **Ollama / LM Studio** (OpenAI uyumlu yerel modeller) ile tamamen çevrimdışı çalışır. |
-| **Sıfır Kota Tüketen Milisaniyelik Arama** | Ağır harici vektör veritabanları yerine Türkçe kök/ek toleranslı **SQLite FTS5 (`unicode61` + BM25)** indeksleme ile sıfır API maliyeti ve sıfır CPU darboğazıyla sayfa bazlı derin arama ve RAG sunar. |
+| **Sıfır Kota Tüketen Milisaniyelik Arama** | Ağır harici vektör veritabanları yerine **SQLite FTS5 (`unicode61` + BM25)** üzerinde önek eşleştirme (`*`), Türkçe çekim ekleri için 5 karakterlik kök-önek yedeği ve metaveri aramaları için `TR_LOWER` kullanarak sıfır API maliyetiyle sayfa bazlı derin arama ve RAG sunar. |
 | **"Kâğıt ve Mürekkep" Editoryal Arayüz** | Koyu SaaS panelleri yerine sıcak kâğıt dokusu, dört farklı okuma yüzeyi (*Gündüz, Sepya, E-Ink, Gece*) ve harici JS framework'ü olmadan 60 FPS GPU kompozitör katmanında çalışan akıcı okuma deneyimi sağlar. |
 
 ---
@@ -32,7 +32,7 @@ PDF, EPUB ve TXT arşivlerinizi kendi bilgisayarınızda veya sunucunuzda saklar
 
 ### 1. Okuma, Seslendirme ve Araştırma Çalışma Alanı (Workspace)
 - **Dört Farklı Okuma Yüzeyi:** *Gündüz*, *Sepya*, *E-Ink* ve *Gece* modlarıyla uzun süreli okumada göz yorgunluğunu azaltan kontrast dengesi; `O(log N)` sanal sayfa işleme ile yüzlerce sayfalık PDF'lerde 60 FPS kaydırma.
-- **Doğal Sinirsel Seslendirme (Neural TTS + 60 FPS Karaoke):** Microsoft `edge-tts` (doğal Türkçe sesler) ile kitapları sesli dinleme ve okunan kelimeyi/cümleyi eşzamanlı vurgulayan canlı karaoke takibi.
+- **Doğal Sinirsel Seslendirme (Neural TTS + 60 FPS Karaoke):** Microsoft `edge-tts` (doğal Türkçe sesler) ile kitapları sesli dinleme ve okunan kelimeyi/cümleyi eşzamanlı vurgulayan canlı karaoke takibi *(ses sentezi için internet ve Microsoft sunucularına bağlanır)*.
 - **Taranmış PDF'ler İçin Görünmez OCR Katmanı:** Salt görüntüden oluşan taranmış PDF sayfalarını `pypdfium2` + **Tesseract OCR (`tur` + `eng`)** ile işleyerek piksel hizalı, seçilebilir ve aranabilir görünmez metin katmanı üretimi.
 - **Zengin EPUB & PDF Araçları:** EPUB içi etkileşimli dipnot önizleme balonları, gömülü görsel büyütme, editoryal `Aa` tipografi ayarları, görsel sayfa şeridi (*Filmstrip*), yer imleri, otomatik İçindekiler (*TOC*) ve PDF sayfa sapması (*offset*) çözümleme.
 - **Vurgulama ve Koordinatlı Notlar:** Metin seçerek dört farklı renkte vurgu ekleme, sayfa bazlı araştırma notu alma ve tek tıkla ilgili cümleye geri dönme.
@@ -50,12 +50,18 @@ PDF, EPUB ve TXT arşivlerinizi kendi bilgisayarınızda veya sunucunuzda saklar
 - **Yerel Masaüstü Uygulaması Kabuğu:** İsteğe bağlı **PyWebView + Pystray** desteğiyle sistem tepsisine yerleşen bağımsız masaüstü penceresi (`desktop_shell.py`).
 
 ### 4. Otomasyon, Arşiv Sağlığı ve PKM Dışa Aktarma
-- **Dayanıklı Görev Kuyruğu & Canlı İşlem Merkezi:** SQLite `UPDATE ... RETURNING` tabanlı çökme kurtarmalı kuyruk (`DurableTaskQueue` + *Dead-Letter Queue*) ve WebSocket (`/ws`) üzerinden canlı ilerleme/terminal log akışı.
+- **Görev Kuyruğu & Canlı İşlem Merkezi:** Yükleme ve analiz işleri için `asyncio.Queue` + `ThreadPoolExecutor` tabanlı sıralı görev kuyruğu (`TaskQueue`), başlangıçtaki yetim iş taraması için SQLite `durable_jobs` (`DurableTaskQueue`) altyapısı ve WebSocket (`/ws`) üzerinden canlı ilerleme/terminal log akışı.
 - **Gölge Kütüphaneci (Watchfolder) & Klasör Eşitleme:** Belirlenen klasöre düşen yeni PDF, EPUB ve TXT dosyalarını otomatik algılayıp analiz kuyruğuna alma.
 - **Artımlı Telegram Senkronizasyonu:** Telethon aracılığıyla *Kaydedilen Mesajlar* veya seçili kanallardan yalnızca son senkronizasyondan sonra eklenen yeni kitapları indirme.
   > **Not (Oturum Güvenliği ve Kullanım Sınırı):** Telegram bağlantısı kurulduğunda üretilen `veriler/telegram.session` dosyası hesabınıza ait aktif oturum anahtarını içerir; bu dosya kimseyle paylaşılmamalı ve herkese açık ortamlara yüklenmemelidir. Aktarım özelliği yalnızca kullanıcının kendi kişisel belgeleri veya kullanım/indirme iznine sahip olduğu içeriklerle sınırlıdır.
 - **Mükerrer Eser Avcısı & PDF Optimize Edici:** SHA-256 dosya özeti ve başlık/yazar benzerliği ile çift kopya tespiti; büyük PDF'ler için yerel sıkıştırma.
-- **Taşınabilir Yedekleme & PKM Entegrasyonu:** Veritabanı, ayarlar ve kitaplar için tek tıkla tam ZIP yedeği; notları **Obsidian** (`.md`), **Anki** (`.tsv`) ve **BibTeX** (`.bib`) formatlarında dışa aktarma.
+- **Taşınabilir Yedekleme & PKM Entegrasyonu:** Veritabanı, ayarlar ve kitaplar için tek tıkla tam ZIP yedeği **dışa aktarma** *(geri yükleme uygulama kapalıyken arşivi `veriler/` dizinine açarak elle yapılır)*; notları **Obsidian** (`.md`), **Anki** (`.tsv`) ve **BibTeX** (`.bib`) formatlarında dışa aktarma.
+
+### Gizlilik ve Harici Ağ Bağlantıları
+Uygulamanın web arayüzü (`pdf.js`, `marked`, `DOMPurify`, `xlsx`, Font Awesome ve tüm yazı tipleri), kütüphane depolaması, FTS5 arama, OCR ve FSRS modülleri **tamamen yereldir ve harici CDN isteği yapmaz**. Yalnızca aşağıdaki isteğe bağlı özellikler kullanıldığında ilgili harici servislere ağ isteği gider:
+- **Sesli Okuma (`edge-tts`):** Ses sentezi sırasında okunan sayfa/cümle metni **Microsoft** Edge TTS sunucularına gönderilir.
+- **Google Gemini (Bulut AI):** Sağlayıcı olarak Gemini seçildiğinde yalnızca analiz edilen ilk sayfalar (veya taranmış PDF önizlemesi), ilgili RAG pasajları ve sohbet istemleri **Google** sunucularına gönderilir. Tamamen çevrimdışı AI için **Ollama / LM Studio** kullanabilirsiniz.
+- **Telegram Senkronizasyonu (`telethon`):** Yalnızca kullanıcı oturum açıp senkronizasyonu başlattığında **Telegram** sunucularına bağlanır.
 
 ### Deneysel API
 Aşağıdaki arka uç modülleri REST uç noktaları (`/docs` OpenAPI arayüzü) olarak kod tabanında yer almakta olup web arayüzüne henüz bağlanmamıştır:
@@ -84,7 +90,7 @@ Aşağıdaki arka uç modülleri REST uç noktaları (`/docs` OpenAPI arayüzü)
 #### Windows (`BASLAT.bat`)
 1. Python 3.10+ kurulu değilse [python.org/downloads](https://www.python.org/downloads/) adresinden kurarken en alttaki **`[X] Add python.exe to PATH`** kutucuğunu işaretleyin.
 2. Proje klasöründeki **`BASLAT.bat`** dosyasına çift tıklayın.
-   - Python 3.10+ sürümünü doğrular, izole sanal ortamı hazırlar, `requirements.txt` paketlerini kurar, kriptografik `.env` dosyasını üretir ve `http://localhost:8000` adresini tarayıcınızda otomatik açar.
+   - Python 3.10+ sürümünü doğrular; proje klasöründe `.venv` yoksa OneDrive ve Türkçe karakter sorunlarını önlemek için `%USERPROFILE%\.dijital_kutuphane_venv` altında izole sanal ortamı hazırlar (`.venv` mevcutsa doğrudan onu kullanır), `requirements.txt` paketlerini kurar, kriptografik `.env` dosyasını üretir ve `http://localhost:8000` adresini tarayıcınızda otomatik açar.
 
 > [!TIP]
 > **Windows'ta Tesseract OCR ve Poppler Dahil Tam Kurulum:**  
@@ -100,6 +106,7 @@ Terminali proje dizininde açıp aşağıdaki iki satırı çalıştırın:
 chmod +x baslat.sh
 ./baslat.sh
 ```
+*(Varsayılan olarak `~/.dijital_kutuphane_venv` dizinini kullanır; proje içinde `./.venv` zaten mevcutsa onu algılayıp kullanır. `docs/alternatif_kurulum/kurulum.ps1` ve `install.sh` betikleri de `.venv` oluşturur.)*
 
 > [!TIP]
 > **macOS ve Linux İçin OCR Bileşenleri (İsteğe Bağlı):**  
@@ -114,13 +121,16 @@ chmod +x baslat.sh
 
 ### Seçenek 2: Docker / Docker Compose (Sunucu ve NAS Kurulumu)
 
-Docker imajı Python 3.12, Poppler ve Tesseract OCR (`tur` + `eng`) bileşenleri hazır kurulu ve `appuser` (root olmayan kullanıcı) yetkisiyle gelir.
+Docker imajı Python 3.12, Poppler ve Tesseract OCR (`tur` + `eng`) bileşenleri hazır kurulu ve `appuser` (`UID:GID 1000:1000`, root olmayan kullanıcı) yetkisiyle gelir.
 
 ```bash
 cp .env.example .env
+# Linux sunucularda host bind mount izinleri için (appuser UID 1000):
+mkdir -p veriler && sudo chown -R 1000:1000 veriler
 # ÖNEMLİ: Docker ağ köprüsü dış erişim sayıldığı için .env içinde güçlü bir ACCESS_PASSWORD tanımlayın!
 docker compose up -d --build
 ```
+*(Not: `docker-compose.yml` içindeki isteğe bağlı `env_file` (`required: false`) tanımı **Docker Compose v2.24.0+** gerektirir; daha eski Compose sürümlerinde yukarıdaki `cp .env.example .env` adımını mutlaka uygulayın.)*
 
 Tek komutla doğrudan çalıştırmak isterseniz:
 ```bash
@@ -225,8 +235,8 @@ flowchart TD
         WS_SYNC["WebSocket Canlı İşlem ve Log Merkezi (/ws)"]
     end
 
-    subgraph CoreServices["Çekirdek Servisler ve Dayanıklı Kuyruk"]
-        QUEUE["DurableTaskQueue + Dead-Letter Queue + Event Bus"]
+    subgraph CoreServices["Çekirdek Servisler ve Görev Kuyruğu"]
+        QUEUE["TaskQueue (asyncio.Queue + ThreadPoolExecutor) & Event Bus"]
         WORKSPACE["Okuma Yüzeyleri, FSRS v5 Stüdyosu ve Sinirsel TTS"]
         DOC_PROC["Belge ve Görünmez OCR Motoru (pypdfium2, pdfplumber, Tesseract)"]
         AUTOMATION["Watchfolder, Telegram Sync, Mükerrer Avcısı, PDF Sıkıştırma, PKM"]
@@ -314,7 +324,8 @@ flowchart TD
 ├── templates/                   # Jinja2 şablonları (kutuphane.html, login.html)
 ├── static/
 │   ├── manifest.json & sw.js    # PWA manifest ve önbellek sürümlemeli Service Worker
-│   ├── css/                     # @layer legacy (style.css), tokens, design, motion (app.css)
+│   ├── css/                     # @layer a11y, legacy, tokens, design, motion (şablonlarda tanımlı; app.css referans)
+│   ├── vendor/                  # Yerelleştirilmiş kütüphaneler (pdf.js, marked, dompurify, xlsx, Font Awesome, yazı tipleri)
 │   └── js/                      # Framework'süz 18 modül: api, state, app, motion, websocket,
 │                                # offline_vault, ui_*, workspace_* (renderer, search, chat, tts, selection)
 │
@@ -349,9 +360,9 @@ pytest -v tests/
 ```
 
 ### Frontend Mimarisi Kuralları
-- Harici bundler veya JS framework'ü kullanılmaz; [`static/css/app.css`](static/css/app.css) içindeki `@layer legacy, tokens, design, motion;` katman sırası korunmalıdır.
+- Harici bundler, CDN isteği veya JS framework'ü kullanılmaz; [`templates/kutuphane.html`](templates/kutuphane.html) ve [`templates/login.html`](templates/login.html) içinde paralel yükleme için `<style>@layer a11y, legacy, tokens, design, motion;</style>` satır içi tanımlanır ve `style.css`, `tokens.css`, `design.css`, `motion.css` doğrudan `<link>` ile yüklenir (`a11y` ilk sıradadır, böylece `prefers-reduced-motion` içindeki `!important` kuralları sonraki tüm katmanlara üstün gelir; [`static/css/app.css`](static/css/app.css) aynı sıranın referans giriş dosyasıdır).
 - 60 FPS akıcılık için animasyonlar yalnızca GPU kompozitör özellikleri (`transform` ve `opacity`) üzerinden yürütülür; ayrıntılar için [`docs/MOTION_NOTES.md`](docs/MOTION_NOTES.md) belgesini inceleyin.
-- Statik CSS veya JS dosyalarında değişiklik yaptığınızda PWA önbelleğinin yenilenmesi için `templates/kutuphane.html`, `static/css/app.css` ve `static/sw.js` içindeki `?v=` sürüm etiketini güncelleyin.
+- Statik CSS, JS veya `static/vendor/` varlıklarında değişiklik yaptığınızda PWA önbelleğinin yenilenmesi için [`templates/kutuphane.html`](templates/kutuphane.html), [`templates/login.html`](templates/login.html), [`static/css/app.css`](static/css/app.css), [`static/js/workspace_state.js`](static/js/workspace_state.js), [`static/js/ui_logs.js`](static/js/ui_logs.js) ve [`static/sw.js`](static/sw.js) içindeki `?v=` / `CACHE_NAME` sürüm etiketini birlikte güncelleyin.
 
 ---
 
@@ -360,17 +371,17 @@ pytest -v tests/
 
 ### Overview
 
-**Dijital Kütüphane** is a local-first, privacy-focused personal digital library and AI research workspace built with **FastAPI**, **SQLite (WAL + FTS5)**, and a dependency-free editorial **"Paper & Ink"** frontend. Every book, cover, highlight, note, flashcard, and index stays in your local `veriler/` directory.
+**Dijital Kütüphane** is a local-first, privacy-focused personal digital library and AI research workspace built with **FastAPI**, **SQLite (WAL + FTS5)**, and a dependency-free editorial **"Paper & Ink"** frontend. Every book, cover, highlight, note, flashcard, and index stays in your local `veriler/` directory, and all frontend assets (`pdf.js`, `marked`, `DOMPurify`, `xlsx`, Font Awesome, and self-hosted fonts) are vendored under `static/vendor/` with zero third-party CDN requests.
 
 ### Key Capabilities
 
 - **Adaptive Reading Surfaces & 60 FPS Virtual Reader**: *Day*, *Sepia*, *E-Ink*, and *Night* reading modes; `O(log N)` virtual page culling; rich EPUB typography with interactive footnote popovers; visual thumbnail filmstrip, bookmarks, automatic PDF TOC extraction, and page-offset resolution.
-- **Natural Neural TTS + Live Karaoke**: Built-in Microsoft `edge-tts` narration with synchronized word- and sentence-level karaoke highlighting.
+- **Natural Neural TTS + Live Karaoke**: Built-in Microsoft `edge-tts` narration with synchronized word- and sentence-level karaoke highlighting *(requires internet access to Microsoft speech servers)*.
 - **Invisible OCR Layer for Scanned PDFs**: Word-level bounding-box OCR (`pypdfium2` + Tesseract `tur` + `eng`) turning image-only scanned PDFs into selectable, searchable documents.
-- **Zero-Quota FTS5 BM25 RAG & Verifiable Citations**: Fast page-level lexical search (`SQLite FTS5 unicode61`) paired with **Google Gemini Cascade** (5-tier model fallback chain with rate-limit recovery) or fully offline **Ollama / LM Studio** models, real SSE token streaming, and clickable page citation badges.
+- **Zero-Quota FTS5 BM25 RAG & Verifiable Citations**: Fast page-level lexical search (`SQLite FTS5 unicode61 + BM25` with `*` prefix matching and 5-character stem-prefix fallback, plus `TR_LOWER` metadata search) paired with **Google Gemini Cascade** (5-tier model fallback chain with rate-limit recovery) or fully offline **Ollama / LM Studio** models, real SSE token streaming, and clickable page citation badges.
 - **FSRS v5 Active Recall Studio**: Spaced-repetition flashcards generated directly from your book highlights and annotations using the *Free Spaced Repetition Scheduler (FSRS v5)* algorithm.
 - **Cross-Device & Offline Ecosystem**: Standard **OPDS 1.2** catalog feed (`/opds`) for KOReader, Moon+ Reader, and Apple Books; instant **QR-Code Mobile Handoff**; plain browser-side **IndexedDB offline book cache** + installable PWA; optional **PyWebView + Pystray** native desktop shell.
-- **Automation, Hygiene & PKM**: Crash-resilient `DurableTaskQueue` with live WebSocket operations center (`/ws`), Watchfolder auto-import, incremental Telethon Telegram sync, SHA-256 duplicate book hunter, local PDF compression, one-click portable ZIP backups, and **Obsidian (`.md`) / Anki (`.tsv`) / BibTeX (`.bib`)** exports.
+- **Automation, Hygiene & PKM**: Sequential `TaskQueue` (`asyncio.Queue` + `ThreadPoolExecutor`) with live WebSocket operations center (`/ws`) alongside SQLite `durable_jobs` (`DurableTaskQueue`) orphan tracking, Watchfolder auto-import, incremental Telethon Telegram sync, SHA-256 duplicate book hunter, local PDF compression, one-click portable ZIP export *(manual extract into `veriler/` to restore)*, and **Obsidian (`.md`) / Anki (`.tsv`) / BibTeX (`.bib`)** exports.
 
 ### Experimental API
 
@@ -379,28 +390,33 @@ The following backend services are exposed as REST endpoints (`/docs`) with test
 
 ### Quick Start
 
-1. **Windows (One-Click)**: Install Python 3.10+ (*with `Add python.exe to PATH` checked*) and double-click **`BASLAT.bat`**.
+1. **Windows (One-Click)**: Install Python 3.10+ (*with `Add python.exe to PATH` checked*) and double-click **`BASLAT.bat`** *(creates `%USERPROFILE%\.dijital_kutuphane_venv` unless `.venv` exists)*.
 2. **macOS & Linux (One-Command)**:
    ```bash
    chmod +x baslat.sh
    ./baslat.sh
    ```
-   *(Optional OCR tools — macOS: `brew install tesseract tesseract-lang poppler` · Ubuntu/Debian: `sudo apt install -y python3-venv tesseract-ocr tesseract-ocr-tur tesseract-ocr-eng poppler-utils`)*
+   *(Uses `~/.dijital_kutuphane_venv` unless `./.venv` already exists. Optional OCR tools — macOS: `brew install tesseract tesseract-lang poppler` · Ubuntu/Debian: `sudo apt install -y python3-venv tesseract-ocr tesseract-ocr-tur tesseract-ocr-eng poppler-utils`)*
 3. **Docker Compose (Servers & NAS)**:
    ```bash
    cp .env.example .env
+   # On Linux, ensure bind-mount ownership matches container appuser (UID 1000):
+   mkdir -p veriler && sudo chown -R 1000:1000 veriler
    # Set a strong ACCESS_PASSWORD in .env (required for non-localhost / Docker connections)
    docker compose up -d --build
    ```
+   *(Requires Docker Compose v2.24.0+ for `env_file` `required: false`, or create `.env` first as shown above.)*
 4. **Optional Native Desktop Window**:
    ```bash
    pip install -e ".[desktop]"
    python desktop_shell.py
    ```
 
-### Security Model at a Glance
+### Security & External Network Privacy
 
-When `ACCESS_PASSWORD` is empty, the server strictly permits physical loopback (`127.0.0.1` / `::1`) socket connections and rejects LAN/remote requests with `403`. Setting `ACCESS_PASSWORD` (via `.env` or *Settings > Security & Phone* in the web UI) enables signed `boot_id` session cookies, brute-force IP lockouts, and secure access across Docker, mobile QR handoff, and OPDS e-readers. Behind a reverse proxy, always set `ACCESS_PASSWORD`, enable `TRUST_PROXY=True` (leaving it `False` on a same-host proxy exposes loopback trust), and list container/proxy CIDRs in `TRUSTED_PROXY_IPS` (e.g. `127.0.0.1,::1,172.16.0.0/12`). If Telegram sync is enabled, never share `veriler/telegram.session` (it holds your active account session), and use the feature strictly for your own or permitted content.
+When `ACCESS_PASSWORD` is empty, the server strictly permits physical loopback (`127.0.0.1` / `::1`) socket connections and rejects LAN/remote requests with `403`. Setting `ACCESS_PASSWORD` (via `.env` or *Settings > Security & Phone* in the web UI) enables signed `boot_id` session cookies, brute-force IP lockouts, and secure access across Docker, mobile QR handoff, and OPDS e-readers. Behind a reverse proxy, always set `ACCESS_PASSWORD`, enable `TRUST_PROXY=True` (leaving it `False` on a same-host proxy exposes loopback trust), and list container/proxy CIDRs in `TRUSTED_PROXY_IPS` (e.g. `127.0.0.1,::1,172.16.0.0/12`).
+
+External network calls happen only for explicitly invoked cloud features: **Neural TTS (`edge-tts`)** sends spoken text to **Microsoft** speech servers, **Google Gemini** sends analyzed document excerpts/prompts to **Google** APIs (switch to **Ollama / LM Studio** for 100% offline AI), and **Telegram sync** connects to **Telegram** servers (never share `veriler/telegram.session`, and use it strictly for your own or permitted content).
 
 ---
 

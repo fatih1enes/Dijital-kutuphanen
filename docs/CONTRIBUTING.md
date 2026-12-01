@@ -14,7 +14,7 @@ Thank you for your interest in contributing to Dijital Kütüphane! This documen
 
 ## Code of Conduct
 
-This project adheres to a Code of Conduct. By participating, you are expected to uphold this code. Please report unacceptable behavior via [GitHub Security Advisories](https://github.com/fatih1enes/Dijital-D-t-phanen/security/advisories) or contact the project maintainer via [GitHub Discussions](https://github.com/fatih1enes/Dijital-D-t-phanen/discussions).
+This project adheres to a Code of Conduct. By participating, you are expected to uphold this code. Please report unacceptable behavior via [GitHub Security Advisories](https://github.com/fatih1enes/Dijital-kutuphanen/security/advisories) or contact the project maintainer via [GitHub Discussions](https://github.com/fatih1enes/Dijital-kutuphanen/discussions).
 
 ## Getting Started
 
@@ -22,7 +22,7 @@ This project adheres to a Code of Conduct. By participating, you are expected to
 
 - Python 3.10 or higher
 - Git
-- Poppler (for PDF rendering)
+- Poppler (optional, backup renderer alongside built-in `pypdfium2`)
 - Tesseract-OCR (optional, for OCR features)
 
 ### Development Setup
@@ -30,8 +30,8 @@ This project adheres to a Code of Conduct. By participating, you are expected to
 1. Fork the repository
 2. Clone your fork:
    ```bash
-   git clone https://github.com/fatih1enes/Dijital-D-t-phanen.git
-   cd dijital-kutuphane
+   git clone https://github.com/fatih1enes/Dijital-kutuphanen.git
+   cd Dijital-kutuphanen
    ```
 
 3. Create a virtual environment:
@@ -231,7 +231,7 @@ If you have questions:
 
 - Open an issue with the `question` label
 - Check existing documentation
-- Join our [GitHub Discussions](https://github.com/fatih1enes/Dijital-D-t-phanen/discussions)
+- Join our [GitHub Discussions](https://github.com/fatih1enes/Dijital-kutuphanen/discussions)
 
 ## License
 

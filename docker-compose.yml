@@ -4,8 +4,11 @@ services:
     container_name: dijital-kutuphane
     ports:
       - "${PORT:-8000}:8000"
+    # Konteyner root olmayan 'appuser' (UID:GID 1000:1000) ile çalışır.
+    # Linux sunucularda bind mount öncesi: mkdir -p veriler && sudo chown -R 1000:1000 veriler
     volumes:
       - ./veriler:/app/veriler
+    # Not: 'required: false' sözdizimi Docker Compose v2.24.0+ gerektirir (eski sürümlerde önce `cp .env.example .env` çalıştırın).
     env_file:
       - path: .env
         required: false

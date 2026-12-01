@@ -22,14 +22,15 @@ Tüm geçişler üç temel ilkeye dayanır; süsleme değil, okunabilirlik ve me
 
 ## 2. CSS Katmanları ve Hareket Token'ları
 
-CSS yükleme sırası [`static/css/app.css`](../static/css/app.css) içinde açık katmanlarla tanımlanır:
+CSS katman sırası [`templates/kutuphane.html`](../templates/kutuphane.html) ve [`templates/login.html`](../templates/login.html) içinde satır içi `<style>` ile açıkça tanımlanır (`static/css/app.css` aynı katman sırasının tek girişli referans aynasını içerir):
 
 ```css
-@layer legacy, tokens, design, motion;
+@layer a11y, legacy, tokens, design, motion;
 ```
 
-- `static/css/style.css` (`legacy`) → `static/css/tokens.css` (`tokens`) → `static/css/design.css` (`design`) → `static/css/motion.css` (`motion`).
-- Service Worker (`static/sw.js`) ve HTML sürüm parametreleri `?v=2026111504` olarak güncellenmiştir.
+- `static/css/style.css` (`legacy`) → `static/css/tokens.css` (`tokens`) → `static/css/design.css` (`design`) → `static/css/motion.css` (`motion` ve indirgenmiş hareket için `@layer a11y`).
+- `a11y` katmanı ilk sırada tanımlandığından, içindeki `!important` (`prefers-reduced-motion: reduce`) kuralları sonraki tüm katmanlardaki `!important` kurallarına üstün gelir.
+- Service Worker (`static/sw.js`) ve HTML/CSS/JS sürüm parametreleri `?v=2026120101` olarak güncellenmiştir.
 
 ### Easing ve Süre Token'ları ([`static/css/tokens.css`](../static/css/tokens.css))
 

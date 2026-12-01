@@ -1,6 +1,6 @@
 # 📚 Dijital Kütüphane — Kapsamlı Kullanım ve Kurulum Kılavuzu
 
-Bu kılavuz; **Dijital Kütüphane & Araştırma Çalışma Alanı** uygulamasının sıfırdan kurulumundan **Google Gemini / Yerel AI** yapılandırmasına, **Telegram kitap senkronizasyonundan** sesli okuma, görünmez OCR, aralıklı tekrar (**FSRS v5**) ve çevrimdışı okuma kasasına kadar tüm özellikleri adım adım açıklar.
+Bu kılavuz; **Dijital Kütüphane & Araştırma Çalışma Alanı** uygulamasının sıfırdan kurulumundan **Google Gemini / Yerel AI** yapılandırmasına, **Telegram kitap senkronizasyonundan** sesli okuma, görünmez OCR, aralıklı tekrar (**FSRS v5**) ve tarayıcı içi çevrimdışı önbelleğe (`IndexedDB`) kadar tüm özellikleri adım adım açıklar.
 
 ---
 
@@ -22,9 +22,9 @@ Bu kılavuz; **Dijital Kütüphane & Araştırma Çalışma Alanı** uygulaması
 
 Dijital Kütüphane; PDF, EPUB ve TXT arşivinizi yöneten, yapay zeka yardımıyla eserlerin metaverilerini (başlık, yazar, kategori, akademik özet, anahtar kavramlar) çıkaran ve kitaplarınızla derinlemesine çalışmanızı sağlayan **yerel öncelikli ve bağımsız** bir kütüphane sistemidir.
 
-- **Tam Veri Gizliliği:** Tüm kitaplarınız, kapaklarınız, vurgularınız, hafıza kartlarınız ve SQLite veritabanınız yalnızca kendi bilgisayarınızdaki `veriler/` klasöründe tutulur.
+- **Yerel Veri ve Harici Ağ Şeffaflığı:** Tüm kitaplarınız, kapaklarınız, vurgularınız, hafıza kartlarınız, SQLite veritabanınız ve arayüz varlıklarınız (`pdf.js`, Font Awesome, yazı tipleri vb.) yalnızca kendi bilgisayarınızda tutulur; harici CDN isteği yoktur. İsteğe bağlı bulut özellikleri kullanıldığında şu servislere ağ bağlantısı kurulur: **Sesli Okuma (`edge-tts`)** metni **Microsoft** sunucularına, **Google Gemini** analiz/sohbet içeriğini **Google** sunucularına, **Telegram Eşitleme** ise **Telegram** sunucularına iletir.
 - **Hibrit Yapay Zeka:** Bulutta **Google Gemini Cascade** (ücretsiz katmanla uyumlu 5 kademeli yedekleme zinciri) veya bilgisayarınızda **Ollama / LM Studio** ile tamamen çevrimdışı çalışabilir.
-- **"Kâğıt ve Mürekkep" Okuma Deneyimi:** Göz yormayan editoryal tipografi, ChromaGuard™ okuma modları, doğal Türkçe sesli okuma ve kanıt referanslı araştırma araçlarını tek çatı altında sunar.
+- **"Kâğıt ve Mürekkep" Okuma Deneyimi:** Göz yormayan editoryal tipografi, dört okuma yüzeyi (*Gündüz*, *Sepya*, *E-Ink*, *Gece*), doğal Türkçe sesli okuma ve kanıt referanslı araştırma araçlarını tek çatı altında sunar.
 
 ---
 
@@ -43,7 +43,7 @@ Dijital Kütüphane; PDF, EPUB ve TXT arşivinizi yöneten, yapay zeka yardımı
 2. Klasör içindeki **`BASLAT.bat`** dosyasına çift tıklayın.
 3. Betik otomatik olarak:
    - Python 3.10+ sürümünü doğrular,
-   - İzole bir sanal ortam oluşturur ve `requirements.txt` bağımlılıklarını kurar,
+   - İzole bir sanal ortam oluşturur (`%USERPROFILE%\.dijital_kutuphane_venv`; proje klasöründe `.venv` zaten varsa onu kullanır) ve `requirements.txt` bağımlılıklarını kurar,
    - Güvenli `.env` yapılandırmasını ve `veriler/` klasör yapısını hazırlar,
    - Kütüphane sunucusunu başlatır ve tarayıcınızda `http://localhost:8000` adresini otomatik açar.
 
@@ -59,14 +59,17 @@ Terminali proje dizininde açıp şu komutları çalıştırın:
 chmod +x baslat.sh
 ./baslat.sh
 ```
-*(Ubuntu/Debian sistemlerde ilk kurulumdan önce `python3-venv` paketi yoksa `sudo apt update && sudo apt install -y python3-venv` komutuyla yükleyebilirsiniz.)*
+*(Ubuntu/Debian sistemlerde ilk kurulumdan önce `python3-venv` paketi yoksa `sudo apt update && sudo apt install -y python3-venv` komutuyla yükleyebilirsiniz. `baslat.sh` varsayılan olarak `~/.dijital_kutuphane_venv` dizinini, proje içinde `./.venv` mevcutsa veya `docs/alternatif_kurulum/install.sh` kullanıldıysa `./.venv` dizinini kullanır.)*
 
 #### Yöntem 2: Docker Compose ile Sunucu Kurulumu
 ```bash
 cp .env.example .env
+# Linux sunucularda host bind mount izinleri için (appuser UID 1000):
+mkdir -p veriler && sudo chown -R 1000:1000 veriler
 # .env dosyasında güçlü bir ACCESS_PASSWORD tanımlayın
 docker compose up -d --build
 ```
+*(Not: `docker-compose.yml` içindeki isteğe bağlı `env_file` tanımı Docker Compose v2.24.0+ gerektirir; eski sürümlerde önce `cp .env.example .env` adımını uygulayın.)*
 
 ---
 
@@ -118,6 +121,8 @@ Telefonunuzdan veya bilgisayarınızdan Telegram'daki **Kaydedilen Mesajlar (Sav
 2. Telefon numaranızı ve Telegram uygulamanıza gelen doğrulama kodunu *(varsa 2FA parolanızı)* girin.
 3. **"Kitapları Şimdi Senkronize Et"** düğmesine bastığınızda yeni kitaplar `veriler/Dijital_Kutuphane/` dizinine indirilir ve analiz kuyruğuna eklenir. Sistem son mesaj kimliğini (`telegram_last_msg_id`) hatırladığı için sonraki eşitlemelerde yalnızca **yeni eklenen** dosyaları çeker.
 
+> **⚠️ Oturum Güvenliği ve Kullanım Sınırı:** Telegram bağlantısı kurulduğunda oluşan `veriler/telegram.session` dosyası hesabınızın aktif oturum anahtarını içerir; bu dosyayı kimseyle paylaşmayın ve herkese açık ortamlara yüklemeyin. Bu özellik yalnızca kendi kişisel belgeleriniz veya indirme/kullanım iznine sahip olduğunuz içerikler için kullanılmalıdır.
+
 ---
 
 <a id="5-kütüphane-yönetimi-ve-temel-özellikler"></a>
@@ -137,12 +142,12 @@ Telefonunuzdan veya bilgisayarınızdan Telegram'daki **Kaydedilen Mesajlar (Sav
 
 Bir eserin **"Kitabı Oku"** düğmesine tıkladığınızda tam ekran araştırma çalışma alanı açılır:
 
-- **ChromaGuard™ Okuma Yüzeyleri ve Düzenler:** *Gündüz*, *Sepya*, *E-Ink* ve *Gece* yüzeyleri arasında geçiş yapabilir; tek sayfa, çift sayfa veya dikey akış düzeninde okuyabilirsiniz.
-- **Doğal Sesli Okuma (Neural TTS + Karaoke):** Üst araç çubuğundaki sesli okuma kontrolüyle kitabı doğal Türkçe seslerle dinleyebilir, okunan cümlenin ve kelimenin sayfa üzerinde canlı vurgulanmasını takip edebilirsiniz.
+- **Okuma Yüzeyleri ve Düzenler:** *Gündüz*, *Sepya*, *E-Ink* ve *Gece* yüzeyleri arasında geçiş yapabilir; tek sayfa, çift sayfa veya dikey akış düzeninde okuyabilirsiniz.
+- **Doğal Sesli Okuma (Neural TTS + Karaoke):** Üst araç çubuğundaki sesli okuma kontrolüyle kitabı doğal Türkçe seslerle dinleyebilir, okunan cümlenin ve kelimenin sayfa üzerinde canlı vurgulanmasını takip edebilirsiniz *(ses sentezi için internet üzerinden Microsoft `edge-tts` servisini kullanır)*.
 - **Görünmez OCR Katmanı:** Taranmış resim PDF'lerde OCR katmanını tetikleyerek sayfa görüntüsünü bozmadan metin seçebilir, kopyalayabilir ve arama yapabilirsiniz.
 - **Vurgular, Notlar, Filmstrip ve Yer İmleri:** Fareyle seçtiğiniz metinleri 4 farklı renkle vurgulayabilir, koordinatlı not ekleyebilir, alt sayfa şeridi (*Filmstrip*) ve İçindekiler (*TOC*) çekmecesiyle sayfalar arasında hızla gezinebilirsiniz.
 - **Kanıt Balonlu Kitap Asistanı:** Sağ paneldeki yapay zeka asistanına kitap hakkında sorular sorabilir; yanıtlardaki sayfa referans balonlarına tıklayarak doğrudan kanıtın bulunduğu sayfaya atlayabilirsiniz.
-- **Çevrimdışı Okuma Kasası (Offline Vault):** Seçtiğiniz kitapları tarayıcının yerel kasasına mühürleyerek internet veya sunucu bağlantısı olmadan da okumaya devam edebilirsiniz.
+- **Tarayıcı İçi Çevrimdışı Önbellek (`IndexedDB`):** Seçtiğiniz kitapları şifreleme olmadan tarayıcının yerel `IndexedDB` önbelleğinde saklayarak internet veya sunucu bağlantısı olmadan da okumaya devam edebilirsiniz.
 
 ---
 
@@ -152,7 +157,7 @@ Bir eserin **"Kitabı Oku"** düğmesine tıkladığınızda tam ekran araştır
 - **FSRS v5 Aktif Hatırlama Stüdyosu:** Kitaplarda aldığınız not ve vurgulardan aralıklı tekrar kartları üretebilir, bilimsel *FSRS v5* planlayıcısıyla günlük tekrar seansları yapabilirsiniz.
 - **Görünüm Modları ve Derin Arama:** Kütüphanenizi **Kart**, **Liste** veya **İstatistik** görünümünde inceleyebilir; **Derin Arama (FTS5)** ile tüm kitapların sayfa içeriklerinde milisaniyeler içinde arama yapabilirsiniz.
 - **Mobil QR Handoff & OPDS 1.2:** Açık kitabı QR kod ile telefonunuza aktarabilir veya KOReader / Moon+ Reader / Apple Books uygulamalarından `http://<bilgisayar-ip>:8000/opds` adresine bağlanabilirsiniz.
-- **PKM & Tam Yedek Dışa Aktarma:** Notlarınızı **Obsidian (`.md`)**, **Anki (`.tsv`)** veya **BibTeX (`.bib`)** olarak; tüm arşivinizi ise tek tıkla taşınabilir **ZIP tam yedeği** olarak dışa aktarabilirsiniz.
+- **PKM & Tam Yedek Dışa Aktarma:** Notlarınızı **Obsidian (`.md`)**, **Anki (`.tsv`)** veya **BibTeX (`.bib`)** olarak; tüm arşivinizi ise tek tıkla taşınabilir **ZIP tam yedeği** olarak dışa aktarabilirsiniz *(geri yükleme arayüzden değil, uygulama kapalıyken ZIP içeriğini `veriler/` klasörüne açarak elle yapılır)*.
 
 ---
 
@@ -202,5 +207,5 @@ TRUSTED_PROXY_IPS=127.0.0.1,::1,172.16.0.0/12
 #### S: Telegram doğrulama kodu SMS olarak gelmiyor.
 **C:** Telegram, giriş kodlarını SMS yerine telefonunuzda veya bilgisayarınızda açık olan **Telegram uygulamasının içindeki resmi Telegram bildirim sohbetine** gönderir.
 
-#### S: Kütüphanemi başka bir bilgisayara nasıl taşırım?
-**C:** Uygulama tamamen taşınabilir (*portable*) yapıdadır. Proje klasörünü (`veriler/` diziniyle birlikte) yeni bilgisayara kopyalayıp `BASLAT.bat` veya `./baslat.sh` çalıştırmanız ya da Ayarlar'dan aldığınız **Tam ZIP Yedeğini** geri yüklemeniz yeterlidir.
+#### S: Kütüphanemi başka bir bilgisayara nasıl taşırım veya yedeği nasıl geri yüklerim?
+**C:** Uygulama taşınabilir (*portable*) yapıdadır. Proje klasörünü (`veriler/` diziniyle birlikte) yeni bilgisayara kopyalayıp `BASLAT.bat` veya `./baslat.sh` çalıştırabilirsiniz. Ayarlar'dan aldığınız **Tam ZIP Yedeği** yalnızca dışa aktarma içindir (uygulama içi otomatik geri yükleme düğmesi yoktur); yedeği geri yüklemek için uygulamayı kapatıp ZIP içindeki `kutuphane.db`, `config.json`, `thumbnails/` ve `Dijital_Kutuphane/` öğelerini elle `veriler/` dizinine çıkartmanız yeterlidir.
