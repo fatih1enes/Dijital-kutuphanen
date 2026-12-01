@@ -15,6 +15,20 @@ from app.epub import extract_structured_reader_pages
 from app.main import app as fastapi_app
 
 
+def _is_tesseract_available() -> bool:
+    """Check whether Tesseract OCR binary is installed and reachable via app config or PATH."""
+    try:
+        import pytesseract
+
+        from app.config import configure_tesseract_from_config, load_config
+
+        configure_tesseract_from_config(load_config())
+        pytesseract.get_tesseract_version()
+        return True
+    except Exception:
+        return False
+
+
 def _create_image_only_pdf(dest_path: str, text_line: str = "Merhaba Dijital Kutuphane OCR Testi") -> None:
     """Create a 1-page raster-only PDF (zero native PDF text objects) for OCR testing."""
     img = Image.new("RGB", (1200, 500), color=(255, 255, 255))
@@ -24,6 +38,10 @@ def _create_image_only_pdf(dest_path: str, text_line: str = "Merhaba Dijital Kut
     img.close()
 
 
+@pytest.mark.skipif(
+    not _is_tesseract_available(),
+    reason="Tesseract OCR kurulu değil; taranmış PDF OCR doğrulamaları atlandı.",
+)
 @pytest.mark.asyncio
 async def test_scanned_pdf_ocr_layer_endpoint_and_sqlite_cache(temp_db) -> None:
     """Verify GET /api/books/{hash}/ocr-page/1 extracts normalized word boxes and caches in SQLite."""
@@ -48,16 +66,52 @@ async def test_scanned_pdf_ocr_layer_endpoint_and_sqlite_cache(temp_db) -> None:
         d1 = r1.json()
         assert d1["file_hash"] == b_hash
         assert d1["page"] == 1
-        if d1.get("available"):
-            assert d1["cached"] is False
-            for w in d1["words"]:
-                assert 0.0 <= w["x"] <= 1.0
-                assert 0.0 <= w["y"] <= 1.0
+        if not d1.get("available"):
+            pytest.skip(
+                f"Tesseract OCR kullanılamıyor ({d1.get('reason', 'unavailable')}); OCR doğrulamaları atlandı."
+            )
 
-            # Second request must hit SQLite cache instantly
-            r2 = await client.get(f"/api/books/{b_hash}/ocr-page/1")
-            assert r2.status_code == 200
-            assert r2.json()["cached"] is True
+        assert d1["cached"] is False
+        assert len(d1["words"]) > 0
+        for w in d1["words"]:
+            assert 0.0 <= w["x"] <= 1.0
+            assert 0.0 <= w["y"] <= 1.0
+
+        # Second request must hit SQLite cache instantly
+        r2 = await client.get(f"/api/books/{b_hash}/ocr-page/1")
+        assert r2.status_code == 200
+        assert r2.json()["cached"] is True
+
+
+@pytest.mark.asyncio
+async def test_ocr_unavailable_triggers_visible_skip_instead_of_silent_pass(
+    temp_db, monkeypatch
+) -> None:
+    """Ensure missing Tesseract causes _is_tesseract_available() == False and explicit pytest.skip."""
+    import pytesseract
+
+    import app.services.ocr_layer_service as ocr_mod
+
+    def _raise_missing():
+        raise pytesseract.TesseractNotFoundError()
+
+    monkeypatch.setattr(pytesseract, "get_tesseract_version", _raise_missing)
+    assert _is_tesseract_available() is False
+
+    monkeypatch.setattr(
+        ocr_mod,
+        "extract_page_ocr_boxes_sync",
+        lambda _path, _page: {
+            "available": False,
+            "img_w": 0,
+            "img_h": 0,
+            "words": [],
+            "full_text": "",
+            "reason": "tesseract_missing",
+        },
+    )
+    with pytest.raises(pytest.skip.Exception):
+        await test_scanned_pdf_ocr_layer_endpoint_and_sqlite_cache(temp_db)
 
 
 @pytest.mark.asyncio
