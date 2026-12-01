@@ -187,30 +187,32 @@ class TestChatAsyncExecution:
 
 
 class TestXSSSanitization:
-    """Item 4: XSS defense validation in HTML and Markdown transformations."""
+    """Item 4: XSS defense validation in static/js/api.js Markdown pipeline."""
+
+    def test_static_api_js_defines_fail_safe_dompurify_and_esc_guards(self):
+        """Verify static/js/api.js source retains esc() character escapes and DOMPurify fail-safe fallback."""
+        from pathlib import Path
+
+        api_js_path = Path(__file__).resolve().parent.parent / "static" / "js" / "api.js"
+        source = api_js_path.read_text(encoding="utf-8")
+
+        assert "function esc(str)" in source
+        for char_seq in (
+            '.replaceAll("&", "&amp;")',
+            '.replaceAll("<", "&lt;")',
+            '.replaceAll(">", "&gt;")',
+            '.replaceAll(\'"\', "&quot;")',
+            '.replaceAll("\'", "&#039;")',
+        ):
+            assert char_seq in source
+
+        assert "function parseMarkdown(text)" in source
+        assert "window.DOMPurify.sanitize(html" in source
+        assert "return esc(text).replaceAll('\\n', '<br>');" in source
 
     def test_html_escaping_in_markdown(self):
-        """Simulate parseMarkdown logic with HTML escaping to verify script tags are neutralized."""
-        import html
-
-        def parse_markdown_py(text: str) -> str:
-            # Replicates UI parseMarkdown logic: esc(text) first, then styling replacements
-            escaped = html.escape(text, quote=True)
-            # Markdown bold
-            escaped = escaped.replace("**", "<strong>", 1).replace("**", "</strong>", 1)
-            return escaped
-
-        xss_payloads = [
-            "<script>alert('XSS')</script>",
-            "<img src=x onerror=\"fetch('/api/settings').then(...)\">",
-            '<iframe src="javascript:alert(1)"></iframe>',
-            "<svg/onload=alert(1)>",
-        ]
-
-        for payload in xss_payloads:
-            result = parse_markdown_py(payload)
-            assert "<script>" not in result
-            assert "<img" not in result
-            assert "<iframe" not in result
-            assert "<svg" not in result
-            assert "&lt;" in result
+        """Runtime JS parseMarkdown/DOMPurify test requires a JS engine decision; skip rather than simulate in Python."""
+        pytest.skip(
+            "Gerçek static/js/api.js parseMarkdown/DOMPurify çalışma zamanı testi saf Python'da "
+            "çalıştırılamaz; JS test motoru seçimi (Node vm / Playwright / quickjs) bekleniyor."
+        )
