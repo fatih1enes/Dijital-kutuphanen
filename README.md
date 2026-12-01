@@ -12,7 +12,7 @@ PDF, EPUB ve TXT arşivlerinizi kendi bilgisayarınızda veya sunucunuzda saklar
 
 > *A local-first, privacy-focused personal digital library and AI research workspace built with FastAPI, SQLite (WAL + FTS5), and a zero-framework "Paper & Ink" editorial frontend.*
 
-[**Özellikler**](#özellikler) · [**Kurulum ve Hızlı Başlangıç**](#kurulum) · [**Yapılandırma ve Güvenlik**](#yapılandırma) · [**Sistem Mimarisi**](#architecture) · [**Proje Yapısı**](#project-structure) · [**Geliştirme ve Test**](#development) · [**📖 Kullanım Kılavuzu**](KULLANIM_KILAVUZU.md) · [**🌐 English**](#english)
+[**Özellikler**](#özellikler) · [**Kurulum ve Hızlı Başlangıç**](#kurulum) · [**Yapılandırma ve Güvenlik**](#yapılandırma) · [**Sistem Mimarisi**](#architecture) · [**Proje Yapısı**](#project-structure) · [**Geliştirme ve Test**](#development) · [**📖 Kullanım Kılavuzu**](docs/KULLANIM_KILAVUZU.md) · [**🌐 English**](#english)
 
 ---
 
@@ -47,7 +47,7 @@ PDF, EPUB ve TXT arşivlerinizi kendi bilgisayarınızda veya sunucunuzda saklar
 - **OPDS 1.2 Kablosuz Katalog (`/opds`):** KOReader, Moon+ Reader, Apple Books ve uyumlu tüm e-kitap okuyucular için standart kablosuz katalog beslemesi.
 - **QR Kod ile Mobil Handoff:** Bilgisayarda okuduğunuz kitabın tam sayfa konumunu dinamik QR kod ile aynı Wi-Fi ağındaki telefonunuza aktarıp kesintisiz devam etme.
 - **Tarayıcı İçi Çevrimdışı Önbellek (`IndexedDB`) & PWA:** Seçilen kitapları ve katalog listesini şifreleme olmadan tarayıcının yerel `IndexedDB` deposunda önbelleğe alarak sunucu veya internet bağlantısı yokken de okuma ve ilerleme takibi sağlar; yüklenebilir PWA (`static/sw.js`).
-- **Yerel Masaüstü Uygulaması Kabuğu:** İsteğe bağlı **PyWebView + Pystray** desteğiyle sistem tepsisine yerleşen bağımsız masaüstü penceresi (`desktop_shell.py`).
+- **Yerel Masaüstü Uygulaması Kabuğu:** İsteğe bağlı **PyWebView + Pystray** desteğiyle sistem tepsisine yerleşen bağımsız masaüstü penceresi (`python -m app.desktop`).
 
 ### 4. Otomasyon, Arşiv Sağlığı ve PKM Dışa Aktarma
 - **Görev Kuyruğu & Canlı İşlem Merkezi:** Yükleme ve analiz işleri için `asyncio.Queue` + `ThreadPoolExecutor` tabanlı sıralı görev kuyruğu (`TaskQueue`), başlangıçtaki yetim iş taraması için SQLite `durable_jobs` (`DurableTaskQueue`) altyapısı ve WebSocket (`/ws`) üzerinden canlı ilerleme/terminal log akışı.
@@ -81,7 +81,7 @@ Aşağıdaki arka uç modülleri REST uç noktaları (`/docs` OpenAPI arayüzü)
 | **Python 3.10 – 3.13** | **Zorunlu** | Windows, macOS (Apple Silicon & Intel) ve Linux desteklenir *(Docker kurulumunda gerekmez)*. |
 | **Tesseract OCR (`tur` + `eng`)** | İsteğe Bağlı | Yalnızca taranmış (metin katmanı olmayan salt resim) PDF'lerde OCR için kullanılır. |
 | **Poppler (`pdftoppm`)** | İsteğe Bağlı | Dahili `pypdfium2` motoruna ek yedek PDF görsel işleyici olarak kullanılır. |
-| **PyWebView + Pystray** | İsteğe Bağlı | Tarayıcı yerine sistem tepsili yerel masaüstü penceresi (`desktop_shell.py`) için kullanılır. |
+| **PyWebView + Pystray** | İsteğe Bağlı | Tarayıcı yerine sistem tepsili yerel masaüstü penceresi (`app/desktop.py`) için kullanılır. |
 
 ---
 
@@ -165,13 +165,13 @@ python main.py
 Tarayıcı sekmesi yerine sistem tepsisi (System Tray) destekli yerel masaüstü penceresinde çalıştırmak için:
 ```bash
 pip install -e ".[desktop]"
-python desktop_shell.py
+python -m app.desktop
 ```
 
 PyInstaller ile bağımsız klasör dağıtımı (`dist/DijitalKutuphane`) üretmek için:
 ```bash
 pip install pyinstaller
-pyinstaller DijitalKutuphane.spec
+pyinstaller docs/packaging/DijitalKutuphane.spec
 ```
 
 ---
@@ -292,19 +292,16 @@ flowchart TD
 ```text
 .
 ├── main.py                      # FastAPI sunucu giriş noktası ve yerel ağ başlangıç özeti
-├── desktop_shell.py             # İsteğe bağlı PyWebView + Pystray masaüstü uygulaması kabuğu
 ├── BASLAT.bat                   # Windows tek tıkla kurulum ve başlatma betiği
 ├── baslat.sh                    # macOS ve Linux tek komutla kurulum ve başlatma betiği
 ├── Dockerfile & docker-compose.yml
-├── DijitalKutuphane.spec        # PyInstaller bağımsız klasör dağıtımı yapılandırması
 ├── pyproject.toml               # Paket tanımı, bağımlılıklar ve ruff / black / mypy / pytest ayarları
 ├── requirements.txt             # Çalışma zamanı Python bağımlılıkları
-├── requirements-dev.txt         # Geliştirme ve test bağımlılıkları
-├── .env.example & config.json.example
-├── KULLANIM_KILAVUZU.md         # Adım adım son kullanıcı kurulum ve kullanım kılavuzu
+├── .env.example                 # Ortam değişkenleri ve güvenlik yapılandırması şablonu
 │
 ├── app/
 │   ├── main.py                  # Uygulama yaşam döngüsü (lifespan), güvenlik katmanları, /ws, /health
+│   ├── desktop.py               # İsteğe bağlı PyWebView + Pystray masaüstü uygulaması kabuğu
 │   ├── config.py & constants.py # Ortam değişkenleri, sınırlar, yol çözümleme ve Tesseract algılama
 │   ├── database.py & models.py  # SQLite WAL şeması, şema göçleri (migrations), FTS5 ve Pydantic modelleri
 │   ├── auth.py                  # Soket bazlı localhost doğrulaması, oturum yönetimi ve brute-force koruması
@@ -330,7 +327,9 @@ flowchart TD
 │                                # offline_vault, ui_*, workspace_* (renderer, search, chat, tts, selection)
 │
 ├── docs/
+│   ├── KULLANIM_KILAVUZU.md     # Adım adım son kullanıcı kurulum ve kullanım kılavuzu
 │   ├── alternatif_kurulum/      # kurulum.ps1 (Windows) ve install.sh (macOS/Linux) tam kurulum betikleri
+│   ├── packaging/               # DijitalKutuphane.spec (PyInstaller bağımsız klasör dağıtımı)
 │   └── CHANGELOG.md, CONTRIBUTING.md, SECURITY.md, CODE_OF_CONDUCT.md, MOTION_NOTES.md
 └── tests/                       # 30+ Pytest birim, API, güvenlik denetimi, RAG, OPDS ve E2E okuyucu testi
 ```
@@ -344,8 +343,7 @@ flowchart TD
 ```bash
 python3 -m venv .venv
 source .venv/bin/activate          # Windows: .venv\Scripts\activate
-pip install -r requirements-dev.txt
-pip install -e .
+pip install -e ".[dev]"
 ```
 
 ### Kod Kalitesi ve Test Paketi
@@ -409,7 +407,7 @@ The following backend services are exposed as REST endpoints (`/docs`) with test
 4. **Optional Native Desktop Window**:
    ```bash
    pip install -e ".[desktop]"
-   python desktop_shell.py
+   python -m app.desktop
    ```
 
 ### Security & External Network Privacy
@@ -422,7 +420,7 @@ External network calls happen only for explicitly invoked cloud features: **Neur
 
 ## Belgeler ve Topluluk / Documentation & Community
 
-- [📖 Kapsamlı Kullanım ve Kurulum Kılavuzu (`KULLANIM_KILAVUZU.md`)](KULLANIM_KILAVUZU.md)
+- [📖 Kapsamlı Kullanım ve Kurulum Kılavuzu (`docs/KULLANIM_KILAVUZU.md`)](docs/KULLANIM_KILAVUZU.md)
 - [🎞️ Hareket Dili ve Frontend Notları (`docs/MOTION_NOTES.md`)](docs/MOTION_NOTES.md)
 - [🤝 Katkı Rehberi (`docs/CONTRIBUTING.md`)](docs/CONTRIBUTING.md)
 - [🛡️ Güvenlik Politikası (`docs/SECURITY.md`)](docs/SECURITY.md)

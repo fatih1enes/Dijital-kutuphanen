@@ -5,6 +5,7 @@ with system tray integration (Pystray) while simultaneously serving the local ne
 FastAPI backend for mobile and OPDS e-reader connections.
 """
 
+import logging
 import os
 import sys
 import threading
@@ -14,6 +15,8 @@ import webbrowser
 from typing import Any
 
 from PIL import Image, ImageDraw
+
+logger = logging.getLogger(__name__)
 
 
 def create_tray_icon_image() -> Image.Image:
@@ -93,8 +96,8 @@ class DesktopShell:
                     try:
                         self.window.show()
                         self.window.restore()
-                    except Exception:
-                        pass
+                    except Exception as exc:
+                        logger.debug("Tray open restore ignored: %s", exc)
 
             def on_browser(icon: Any, item: Any) -> None:
                 webbrowser.open(self.url)
@@ -121,13 +124,13 @@ class DesktopShell:
         if self.tray_icon:
             try:
                 self.tray_icon.stop()
-            except Exception:
-                pass
+            except Exception as exc:
+                logger.debug("Tray icon stop ignored during quit: %s", exc)
         if self.window:
             try:
                 self.window.destroy()
-            except Exception:
-                pass
+            except Exception as exc:
+                logger.debug("Window destroy ignored during quit: %s", exc)
         if self.server_instance:
             self.server_instance.should_exit = True
 
@@ -179,6 +182,11 @@ class DesktopShell:
                 self.quit()
 
 
-if __name__ == "__main__":
+def main() -> None:
+    """Launch the native desktop shell."""
     shell = DesktopShell()
     shell.launch()
+
+
+if __name__ == "__main__":
+    main()

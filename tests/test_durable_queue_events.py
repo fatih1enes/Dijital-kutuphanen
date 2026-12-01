@@ -2,6 +2,7 @@
 
 import pytest
 
+from app.desktop import DesktopShell, create_tray_icon_image
 from app.durable_queue import DurableTaskQueue
 from app.event_bus import (
     BookDeletedEvent,
@@ -9,7 +10,6 @@ from app.event_bus import (
     EventBus,
     ReadingProgressChangedEvent,
 )
-from desktop_shell import DesktopShell, create_tray_icon_image
 
 
 class TestDurableTaskQueue:

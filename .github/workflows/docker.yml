@@ -36,8 +36,16 @@ jobs:
       - name: Smoke test container
         run: |
           docker run -d --name test-app -p 8000:8000 -e ACCESS_PASSWORD=testpass123 dijital-kutuphane:test
-          curl --retry 10 --retry-delay 2 --retry-connrefused -fsS http://localhost:8000/health
-          curl -fsS http://localhost:8000/ready
+          ready=0
+          for i in $(seq 1 20); do
+            if curl -fsS http://localhost:8000/ready > /dev/null 2>&1; then
+              ready=1
+              break
+            fi
+            sleep 2
+          done
+          test "$ready" = "1"
+          curl -fsS http://localhost:8000/health
           unauth_code=$(curl -s -o /dev/null -w "%{http_code}" http://localhost:8000/api/books)
           echo "Unauthenticated /api/books HTTP status: $unauth_code"
           test "$unauth_code" = "401"

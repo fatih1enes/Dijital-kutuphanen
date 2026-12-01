@@ -60,7 +60,7 @@ body:
       label: Çalıştırma Yöntemi
       description: Uygulamayı nasıl çalıştırıyorsunuz?
       options:
-        - Masaüstü Uygulaması (desktop_shell.py / BASLAT.bat)
+        - Masaüstü Uygulaması (python -m app.desktop / BASLAT.bat)
         - Doğrudan Web (main.py / uvicorn)
         - Docker / Docker Compose
     validations:

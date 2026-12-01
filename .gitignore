@@ -13,8 +13,7 @@ venv/
 config.json
 
 # Database and SQLite temporary files
-veriler/*
-!veriler/.gitkeep
+veriler/
 *.db
 *.db-wal
 *.db-shm

@@ -7,6 +7,10 @@ ensuring that user data in veriler/ and configurations are fully persistent.
 
 import os
 
+ROOT_DIR = os.path.abspath(
+    os.path.join(globals().get("SPECPATH", os.path.dirname(os.path.abspath(__file__))), "..", "..")
+)
+
 block_cipher = None
 
 # Collect hidden modules and submodules
@@ -54,6 +58,7 @@ hidden_imports = [
     "multipart",
     # Internal application core, routers & services
     "app.ai_router",
+    "app.desktop",
     "app.durable_queue",
     "app.event_bus",
     "app.repositories.document_repository",
@@ -92,15 +97,14 @@ hidden_imports = [
 
 # Assets and templates bundled into read-only internal directory
 datas = [
-    ("templates", "templates"),
-    ("static", "static"),
-    (".env.example", "."),
-    ("config.json.example", "."),
+    (os.path.join(ROOT_DIR, "templates"), "templates"),
+    (os.path.join(ROOT_DIR, "static"), "static"),
+    (os.path.join(ROOT_DIR, ".env.example"), "."),
 ]
 
 a = Analysis(
-    ["main.py"],
-    pathex=[os.path.abspath(".")],
+    [os.path.join(ROOT_DIR, "main.py")],
+    pathex=[ROOT_DIR],
     binaries=[],
     datas=datas,
     hiddenimports=hidden_imports,

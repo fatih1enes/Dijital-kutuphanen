@@ -42,14 +42,12 @@ This project adheres to a Code of Conduct. By participating, you are expected to
 
 4. Install development dependencies:
    ```bash
-   pip install -r requirements.txt
-   pip install -r requirements-dev.txt  # If available
+   pip install -e ".[dev]"
    ```
 
-5. Copy environment templates:
+5. Copy environment template:
    ```bash
    cp .env.example .env
-   cp config.json.example config.json
    ```
 
 6. Configure your environment variables in `.env`
