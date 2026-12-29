@@ -48,6 +48,11 @@ def _split_text_into_chunks(text: str, max_chars: int = 600, overlap_chars: int 
     return chunks
 
 
+def mark_page(page_no: int, text: str) -> str:
+    """Prefix a page's text with its number so the AI can cite real pages from the full text."""
+    return f"[Sayfa {page_no}]\n{text}"
+
+
 class DocumentChunker:
     """Extracts page-indexed chunks and full text from PDF, EPUB, and TXT documents."""
 
@@ -86,7 +91,7 @@ class DocumentChunker:
                             if not clean_text:
                                 continue
 
-                            page_texts.append(raw_text)
+                            page_texts.append(mark_page(page_no, raw_text))
                             page_chunks = _split_text_into_chunks(clean_text, max_chars=max_chars)
                             for c_text in page_chunks:
                                 chunks.append(
@@ -130,7 +135,7 @@ class DocumentChunker:
                         clean_text = (pl_page.extract_text() or "").strip()
                         if not clean_text:
                             continue
-                        page_texts.append(clean_text)
+                        page_texts.append(mark_page(page_no, clean_text))
                         for c_text in _split_text_into_chunks(clean_text, max_chars=max_chars):
                             chunks.append(
                                 {
@@ -165,55 +170,44 @@ class DocumentChunker:
         if not os.path.exists(doc_path):
             return chunks, ""
 
-        lower_path = doc_path.lower()
-        full_text = ""
-
         try:
-            if lower_path.endswith(".epub"):
-                from app.epub import extract_text_from_epub
+            from app.epub import extract_structured_reader_pages
 
-                full_text = extract_text_from_epub(doc_path, max_chars=0)
-            else:
-                from app.epub import extract_text_from_txt
-
-                full_text = extract_text_from_txt(doc_path, max_chars=0)
+            # The reader's own pages, so a search hit or citation opens on the page it names.
+            pages = extract_structured_reader_pages(doc_path)["pages"]
         except Exception as e:
             log_event("document", "ERROR", f"EPUB/TXT okuma hatası ({doc_path}): {e}")
             return chunks, ""
 
-        if not full_text or not full_text.strip():
-            return chunks, ""
-
-        text_for_chunks = full_text[:500000] if lower_path.endswith(".epub") else full_text
-
-        # Estimate virtual page (~1800 characters per typical book page)
-        chars_per_page = 1800
-        total_len = len(text_for_chunks)
-        chunk_global_idx = 0
-
-        for start_pos in range(0, total_len, chars_per_page):
-            page_no = (start_pos // chars_per_page) + 1
-            segment = text_for_chunks[start_pos : start_pos + chars_per_page]
-            seg_chunks = _split_text_into_chunks(segment, max_chars=max_chars)
-            for c_text in seg_chunks:
+        page_texts: list[str] = []
+        for page in pages:
+            notes = [
+                f"[{n['label']}] {n['content']}"
+                for blk in page["blocks"]
+                for n in blk.get("footnotes", [])
+            ]
+            page_text = "\n\n".join([str(page["text"]), *notes]).strip()
+            if not page_text:
+                continue
+            page_texts.append(mark_page(int(page["page"]), page_text))
+            for c_text in _split_text_into_chunks(page_text, max_chars=max_chars):
                 chunks.append(
                     {
                         "dosya_hash": file_hash,
-                        "sayfa_no": page_no,
-                        "chunk_index": chunk_global_idx,
+                        "sayfa_no": int(page["page"]),
+                        "chunk_index": len(chunks),
                         "metin": c_text,
                         "char_count": len(c_text),
                     }
                 )
-                chunk_global_idx += 1
 
-        return chunks, full_text
+        return chunks, "\n\n".join(page_texts)
 
     @staticmethod
     def chunk_epub_or_txt(
         doc_path: str, file_hash: str, max_chars: int = 600
     ) -> list[dict[str, Any]]:
-        """Extract chunks from EPUB or TXT documents with estimated virtual pagination."""
+        """Extract chunks from EPUB or TXT documents, numbered with the reader's pages."""
         return DocumentChunker.extract_epub_or_txt_chunks_and_text(
             doc_path, file_hash, max_chars=max_chars
         )[0]
@@ -302,3 +296,43 @@ async def index_document_chunks(
         file_hash=file_hash,
     )
     return len(chunks)
+
+
+# Raise this when the page numbers or text of indexed EPUB/TXT books change; older books are then
+# indexed again in the background at the next start.
+STRUCTURED_INDEX_VERSION = 1
+
+
+async def _ensure_index_version_table(conn: Any) -> None:
+    await conn.execute(
+        "CREATE TABLE IF NOT EXISTS kitap_indeks_surumu "
+        "(dosya_hash TEXT PRIMARY KEY, surum INTEGER NOT NULL)"
+    )
+
+
+async def mark_structured_index_current(db: Any, file_hash: str) -> None:
+    """Record that a book's search index uses the current page numbering."""
+    conn = getattr(db, "conn", db)
+    await _ensure_index_version_table(conn)
+    await conn.execute(
+        "INSERT INTO kitap_indeks_surumu (dosya_hash, surum) VALUES (?, ?) "
+        "ON CONFLICT(dosya_hash) DO UPDATE SET surum = excluded.surum",
+        (file_hash, STRUCTURED_INDEX_VERSION),
+    )
+    await conn.commit()
+
+
+async def find_books_with_outdated_index(db: Any) -> list[tuple[str, str, str]]:
+    """Return (path, filename, hash) of EPUB/TXT books indexed with older page numbers."""
+    conn = getattr(db, "conn", db)
+    await _ensure_index_version_table(conn)
+    cur = await conn.execute(
+        """
+        SELECT k.dosya_yolu, k.dosya_adi, k.dosya_hash
+        FROM kitaplar k LEFT JOIN kitap_indeks_surumu v ON v.dosya_hash = k.dosya_hash
+        WHERE COALESCE(v.surum, 0) < ?
+          AND (LOWER(k.dosya_yolu) LIKE '%.epub' OR LOWER(k.dosya_yolu) LIKE '%.txt')
+        """,
+        (STRUCTURED_INDEX_VERSION,),
+    )
+    return [(str(r[0] or ""), str(r[1] or ""), str(r[2])) for r in await cur.fetchall()]

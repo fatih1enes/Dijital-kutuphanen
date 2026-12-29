@@ -42,16 +42,16 @@
       });
     }
   </script>
-  <link rel="stylesheet" href="{{ url_for('static', path='/vendor/fonts/fonts.css') }}?v=2026120101">
-  <link rel="stylesheet" href="{{ url_for('static', path='/vendor/fontawesome/css/all.min.css') }}?v=2026120101">
+  <link rel="stylesheet" href="{{ url_for('static', path='/vendor/fonts/fonts.css') }}?v=2026123003">
+  <link rel="stylesheet" href="{{ url_for('static', path='/vendor/fontawesome/css/all.min.css') }}?v=2026123003">
   <style>@layer a11y, legacy, tokens, design, motion;</style>
-  <link rel="stylesheet" href="{{ url_for('static', path='/css/style.css') }}?v=2026120101">
-  <link rel="stylesheet" href="{{ url_for('static', path='/css/tokens.css') }}?v=2026120101">
-  <link rel="stylesheet" href="{{ url_for('static', path='/css/design.css') }}?v=2026120101">
-  <link rel="stylesheet" href="{{ url_for('static', path='/css/motion.css') }}?v=2026120101">
-  <script defer src="{{ url_for('static', path='/vendor/pdfjs/pdf.min.js') }}?v=2026120101"></script>
-  <script defer src="{{ url_for('static', path='/vendor/marked/marked.min.js') }}?v=2026120101"></script>
-  <script defer src="{{ url_for('static', path='/vendor/dompurify/purify.min.js') }}?v=2026120101"></script>
+  <link rel="stylesheet" href="{{ url_for('static', path='/css/style.css') }}?v=2026123003">
+  <link rel="stylesheet" href="{{ url_for('static', path='/css/tokens.css') }}?v=2026123003">
+  <link rel="stylesheet" href="{{ url_for('static', path='/css/design.css') }}?v=2026123003">
+  <link rel="stylesheet" href="{{ url_for('static', path='/css/motion.css') }}?v=2026123003">
+  <script defer src="{{ url_for('static', path='/vendor/pdfjs/pdf.min.js') }}?v=2026123003"></script>
+  <script defer src="{{ url_for('static', path='/vendor/marked/marked.min.js') }}?v=2026123003"></script>
+  <script defer src="{{ url_for('static', path='/vendor/dompurify/purify.min.js') }}?v=2026123003"></script>
 </head>
 
 <body>
@@ -233,6 +233,19 @@
         <button class="btn-empty-clear" onclick="closeDeepSearch()" style="padding:0.35rem 0.75rem; font-size:0.8rem; cursor:pointer;"><i class="fas fa-times"></i> Kapat</button>
       </div>
       <div id="deep-search-list" style="display:flex; flex-direction:column; gap:0.75rem;"></div>
+    </div>
+    <div id="upload-batch" class="upload-batch" role="group" aria-label="Toplu yükleme" hidden>
+      <div class="upload-batch-head">
+        <span id="upload-batch-title" class="upload-batch-title"></span>
+        <span id="upload-batch-count" class="upload-batch-count"></span>
+        <button type="button" id="upload-batch-close" class="upload-batch-close" onclick="dismissUploadBatch()" aria-label="Kapat" hidden><i class="fas fa-times"></i></button>
+      </div>
+      <div class="upload-batch-track" aria-hidden="true"><span id="upload-batch-bar"></span></div>
+      <div id="upload-batch-note" class="upload-batch-note"></div>
+      <details id="upload-batch-failed" class="upload-batch-failed" hidden>
+        <summary>Eklenemeyen dosyaları göster</summary>
+        <ul id="upload-batch-failed-list"></ul>
+      </details>
     </div>
     <div id="recent-shelf-container" style="display:none;" class="recent-shelf-container"></div>
     <div id="grid-view"></div>
@@ -1731,24 +1744,24 @@
   <div id="citation-preview-popover" class="citation-preview-popover" role="tooltip" aria-hidden="true"></div>
   <div id="epub-footnote-popover" class="citation-preview-popover epub-footnote-popover" role="tooltip" aria-hidden="true"></div>
 
-  <script defer src="{{ url_for('static', path='/js/state.js') }}?v=2026120101"></script>
-  <script defer src="{{ url_for('static', path='/js/motion.js') }}?v=2026120101"></script>
-  <script defer src="{{ url_for('static', path='/js/api.js') }}?v=2026120101"></script>
-  <script defer src="{{ url_for('static', path='/js/offline_vault.js') }}?v=2026120101"></script>
-  <script defer src="{{ url_for('static', path='/js/ui_core.js') }}?v=2026120101"></script>
-  <script defer src="{{ url_for('static', path='/js/ui_logs.js') }}?v=2026120101"></script>
-  <script defer src="{{ url_for('static', path='/js/ui_chat_settings.js') }}?v=2026120101"></script>
-  <script defer src="{{ url_for('static', path='/js/ui_srs.js') }}?v=2026120101"></script>
-  <script defer src="{{ url_for('static', path='/js/ui_telegram.js') }}?v=2026120101"></script>
-  <script defer src="{{ url_for('static', path='/js/workspace_state.js') }}?v=2026120101"></script>
-  <script defer src="{{ url_for('static', path='/js/workspace_selection.js') }}?v=2026120101"></script>
-  <script defer src="{{ url_for('static', path='/js/workspace_renderer.js') }}?v=2026120101"></script>
-  <script defer src="{{ url_for('static', path='/js/workspace_search.js') }}?v=2026120101"></script>
-  <script defer src="{{ url_for('static', path='/js/workspace_tts.js') }}?v=2026120101"></script>
-  <script defer src="{{ url_for('static', path='/js/workspace_chat.js') }}?v=2026120101"></script>
-  <script defer src="{{ url_for('static', path='/js/ui_workspace.js') }}?v=2026120101"></script>
-  <script defer src="{{ url_for('static', path='/js/websocket.js') }}?v=2026120101"></script>
-  <script defer src="{{ url_for('static', path='/js/app.js') }}?v=2026120101"></script>
+  <script defer src="{{ url_for('static', path='/js/state.js') }}?v=2026123003"></script>
+  <script defer src="{{ url_for('static', path='/js/motion.js') }}?v=2026123003"></script>
+  <script defer src="{{ url_for('static', path='/js/api.js') }}?v=2026123003"></script>
+  <script defer src="{{ url_for('static', path='/js/offline_vault.js') }}?v=2026123003"></script>
+  <script defer src="{{ url_for('static', path='/js/ui_core.js') }}?v=2026123003"></script>
+  <script defer src="{{ url_for('static', path='/js/ui_logs.js') }}?v=2026123003"></script>
+  <script defer src="{{ url_for('static', path='/js/ui_chat_settings.js') }}?v=2026123003"></script>
+  <script defer src="{{ url_for('static', path='/js/ui_srs.js') }}?v=2026123003"></script>
+  <script defer src="{{ url_for('static', path='/js/ui_telegram.js') }}?v=2026123003"></script>
+  <script defer src="{{ url_for('static', path='/js/workspace_state.js') }}?v=2026123003"></script>
+  <script defer src="{{ url_for('static', path='/js/workspace_selection.js') }}?v=2026123003"></script>
+  <script defer src="{{ url_for('static', path='/js/workspace_renderer.js') }}?v=2026123003"></script>
+  <script defer src="{{ url_for('static', path='/js/workspace_search.js') }}?v=2026123003"></script>
+  <script defer src="{{ url_for('static', path='/js/workspace_tts.js') }}?v=2026123003"></script>
+  <script defer src="{{ url_for('static', path='/js/workspace_chat.js') }}?v=2026123003"></script>
+  <script defer src="{{ url_for('static', path='/js/ui_workspace.js') }}?v=2026123003"></script>
+  <script defer src="{{ url_for('static', path='/js/websocket.js') }}?v=2026123003"></script>
+  <script defer src="{{ url_for('static', path='/js/app.js') }}?v=2026123003"></script>
 </body>
 
 </html>

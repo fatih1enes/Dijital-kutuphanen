@@ -450,7 +450,8 @@
 
     // --- STATISTICS ---
     function updateStats() {
-      const total = window.allBooks?.length || 0;
+      const loaded = window.allBooks?.length || 0;
+      const total = window.isLibraryPartlyLoaded ? window.totalBooks : loaded;
       const statTotal = document.getElementById('stat-total');
       if (statTotal && statTotal.textContent !== String(total)) {
         statTotal.textContent = total;
@@ -506,18 +507,13 @@
         });
       }
 
-      if (Array.isArray(window.customOrder) && window.customOrder.length > 0) {
-        const orderMap = new Map();
-        window.customOrder.forEach((h, idx) => orderMap.set(h, idx));
-        return filtered.slice().sort((a, b) => {
-          const ia = orderMap.has(a.hash) ? orderMap.get(a.hash) : -1;
-          const ib = orderMap.has(b.hash) ? orderMap.get(b.hash) : -1;
-          if (ia === ib) return 0;
-          return ia - ib;
-        });
-      }
+      return getCustomOrderedBooks(filtered);
+    }
 
-      return filtered;
+    function getCustomOrderedBooks(books) {
+      if (!Array.isArray(window.customOrder) || window.customOrder.length === 0) return books;
+      const orderMap = new Map(window.customOrder.map((h, idx) => [h, idx]));
+      return books.slice().sort((a, b) => (orderMap.get(a.hash) ?? -1) - (orderMap.get(b.hash) ?? -1));
     }
 
     function clearFiltersAndSearch() {
@@ -673,8 +669,52 @@
     }
 
     // --- RENDER ---
-    function render() {
+    // A card or row is drawn only when scrolling comes near it; filters still see every book.
+    const RENDER_STEP = 200;
+    let renderedBookLimit = RENDER_STEP;
+    let renderedFilterKey = '';
+
+    function getRenderedBooks(books) {
+      const filterKey = JSON.stringify([
+        document.getElementById('search-input')?.value || '', window.activeCategory, window.activeCollection,
+        window.showOnlyFav, window.activeGridSort, window.sortCol, window.sortDir, window.currentView
+      ]);
+      if (filterKey !== renderedFilterKey) {
+        renderedFilterKey = filterKey;
+        renderedBookLimit = RENDER_STEP;
+      }
+      return books.slice(0, renderedBookLimit);
+    }
+
+    function renderMoreBooksOnScroll() {
+      const view = document.getElementById(window.currentView === 'table' ? 'table-view' : 'grid-view');
+      if (!view || view.offsetParent === null) return;
+      if (view.getBoundingClientRect().bottom > window.innerHeight * 2.5) return;
       const books = getFiltered();
+      if (books.length <= renderedBookLimit) return;
+      renderedBookLimit += RENDER_STEP;
+      if (window.currentView === 'grid') {
+        window._skipNextGridFlip = true;
+        renderGrid(getRenderedBooks(books));
+        setTimeout(enableDragSort, 100);
+      } else {
+        renderTable(getRenderedBooks(books));
+      }
+    }
+    window.renderMoreBooksOnScroll = renderMoreBooksOnScroll;
+
+    // Draw far enough to include one book, e.g. before scrolling to its card
+    function renderUpToBook(hash) {
+      const books = getFiltered();
+      getRenderedBooks(books); // settles the limit for the current filter first
+      const index = books.findIndex(b => b.hash === hash);
+      if (index >= renderedBookLimit) renderedBookLimit = index + RENDER_STEP;
+      render();
+    }
+    window.renderUpToBook = renderUpToBook;
+
+    function render() {
+      const books = getRenderedBooks(getFiltered());
       syncUploadEmptyState();
 
       renderRecentShelf();
@@ -1024,6 +1064,7 @@
           if (tt) byTitle.set(tt, b);
         });
         for (const [tempId, holder] of Array.from(uploadingCards.entries())) {
+          if (holder?.unsent) continue; // another book may have the same file name
           const cardHash = (holder?.card?.dataset?.completedHash || '').trim();
           const cardFn = (holder?.filename || holder?.card?.dataset?.filename || '').toLowerCase().trim();
           const cardTitle = (holder?.title?.textContent || '').toLowerCase().trim();
@@ -1065,9 +1106,8 @@
       const morphedCards = [];
       const staggerCards = [];
 
-      // 1. Ensure cards exist in cardElementsMap for all available books
-      const allBooksList = window.allBooks || books;
-      allBooksList.forEach(b => {
+      // 1. Ensure cards exist in cardElementsMap for the books to draw
+      books.forEach(b => {
         if (!cardElementsMap.has(b.hash)) {
           cardElementsMap.set(b.hash, createBookCardElement(b));
         }
@@ -1284,9 +1324,8 @@
       const doStagger = Boolean(window.shouldStagger) && !isSearchingOrFiltering;
       const filteredHashes = new Set(books.map(b => b.hash));
 
-      // 1. Ensure rows exist in tableRowsMap
-      const allBooksList = window.allBooks || books;
-      allBooksList.forEach(b => {
+      // 1. Ensure rows exist in tableRowsMap for the books to draw
+      books.forEach(b => {
         if (!tableRowsMap.has(b.hash)) {
           tableRowsMap.set(b.hash, createTableRowElement(b));
         }
@@ -2110,9 +2149,9 @@
 
         window.shouldStagger = true;
         if (v === 'table') {
-          renderTable(getFiltered());
+          renderTable(getRenderedBooks(getFiltered()));
         } else if (v === 'grid') {
-          renderGrid(getFiltered());
+          renderGrid(getRenderedBooks(getFiltered()));
           setTimeout(enableDragSort, 100);
         }
         window.shouldStagger = false;
@@ -2171,8 +2210,10 @@
         if (fromIdx < toIdx) this.after(window.dragSrcEl);
         else this.before(window.dragSrcEl);
         playGridFlip(grid, prevRects, [], { spring: true, duration: 340 });
-        // Sıralamayı localStorage'a kaydet
-        const newOrder = [...grid.querySelectorAll('.book-card[data-hash]')].map(c => c.dataset.hash);
+        // Move the book inside the full order; filtered-out books and books not drawn yet keep theirs
+        const movedHash = window.dragSrcEl.dataset.hash;
+        const newOrder = getCustomOrderedBooks(window.allBooks || []).map(b => b.hash).filter(h => h !== movedHash);
+        newOrder.splice(newOrder.indexOf(this.dataset.hash) + (fromIdx < toIdx ? 1 : 0), 0, movedHash);
         window.customOrder = newOrder;
         try {
           localStorage.setItem('kutuphane-custom-order', JSON.stringify(newOrder));
@@ -2448,14 +2489,13 @@
     document.addEventListener('DOMContentLoaded', () => {
       const urlParams = new URLSearchParams(window.location.search);
       const openHash = urlParams.get('open_book');
-      const openPage = Number.parseInt(urlParams.get('page') || '1', 10);
-      if (openHash) {
-        setTimeout(() => {
-          if (typeof openWorkspaceAtPage === 'function') {
-            openWorkspaceAtPage(openHash, openPage);
-          }
-        }, 500);
+      const openPage = Number.parseInt(urlParams.get('page') || '', 10) || null;
+      if (!openHash) return;
+      if (window.history.state?.workspaceBook !== openHash) {
+        // Fresh link (QR / shared address): leave a library entry behind so Back closes the book
+        window.history.replaceState(null, '', window.location.pathname);
       }
+      void openWorkspaceAtPage(openHash, openPage);
     });
 
     // ── [Option C] In-Place PDF Compression / Size Reducer ──
@@ -2483,7 +2523,7 @@
         if (data?.success) {
           showToast(`PDF Optimize Edildi!\nEski Boyut: ${data.old_mb} MB ➔ Yeni: ${data.new_mb} MB (%${data.reduction_percent} tasarruf)`, 'success');
           // Reload book list to reflect new size
-          if (typeof loadBooksFromAPI === 'function') loadBooksFromAPI(1, false);
+          if (typeof loadBooksFromAPI === 'function') loadBooksFromAPI();
           // Update details modal if open
           const sizeEl = document.querySelector('#modal-content .book-info-row span:last-child');
           if (sizeEl) sizeEl.textContent = `${data.new_mb} MB`;
@@ -2638,7 +2678,7 @@
         if (res.ok && data.success !== false) {
           showToast('Kopya başarıyla silindi.', 'success');
           updateDuplicateDOMAfterDelete(fileHash, groupId);
-          if (typeof loadBooksFromAPI === 'function') loadBooksFromAPI(1, false);
+          if (typeof loadBooksFromAPI === 'function') loadBooksFromAPI();
         } else {
           showToast(`Silme başarısız: ${data?.detail || data?.message || 'Hata oluştu'}`, 'error');
         }

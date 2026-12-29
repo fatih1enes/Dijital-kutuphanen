@@ -11,7 +11,7 @@
       try {
         await Promise.all([
           loadSettings(),
-          loadBooksFromAPI(1, false)
+          loadBooksFromAPI()
         ]);
       } catch (err) {
         console.error("Bootstrap data load failed:", err);
@@ -32,13 +32,7 @@
         requestAnimationFrame(() => {
           scrollTicking = false;
           updateStickyBarsOnScroll();
-          if ((window.allBooks?.length || 0) < (window.totalBooks || 0)) {
-            if ((window.innerHeight + window.scrollY) >= document.documentElement.scrollHeight - 500) {
-              if (!window.isLoadingMore) {
-                loadBooksFromAPI((window.currentPage || 1) + 1, true).catch(err => console.error(err));
-              }
-            }
-          }
+          renderMoreBooksOnScroll();
         });
       }, { passive: true });
 
@@ -159,7 +153,7 @@
         const key = makeUploadKey(file);
         if (window.pendingUploads?.has(key)) return;
         window.pendingUploads?.add(key);
-        void prepareUpload(file, key);
+        prepareUpload(file, key);
       });
 
       if (skippedCount > 0 && typeof showToast === 'function') {

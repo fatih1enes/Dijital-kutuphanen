@@ -7,7 +7,9 @@ _tasks_lock = threading.Lock()
 active_tasks = {}
 archived_tasks = {}
 MAX_ACTIVE_TASKS = 200
-MAX_ARCHIVED_TASKS = 50
+MAX_UNFINISHED_TASKS = 5000
+MAX_ARCHIVED_TASKS = 200
+UNFINISHED_TASK_TTL_SECONDS = 24 * 3600  # a large batch can wait in the queue for hours
 
 STATUS_SUCCESS = "success"
 STATUS_ERROR = "error"
@@ -25,7 +27,7 @@ def _collect_stale_active_tasks(tasks: dict, now: float) -> list[str]:
         status = t.get(FIELD_STATUS)
         if status in (STATUS_SUCCESS, STATUS_ERROR) and age > 15:
             to_archive.append(tid)
-        elif age > 3600:
+        elif age > UNFINISHED_TASK_TTL_SECONDS:
             to_archive.append(tid)
     return to_archive
 
@@ -65,13 +67,19 @@ def _purge_expired_archived_tasks(now: float, ttl_seconds: float = 600.0) -> Non
 
 
 def _trim_active_tasks_if_overflow() -> None:
-    """Evict oldest active tasks if hard capacity limit is exceeded."""
-    if len(active_tasks) > MAX_ACTIVE_TASKS:
-        oldest_active = sorted(
-            active_tasks.items(), key=lambda kv: kv[1].get(FIELD_LAST_UPDATE, 0)
-        )[:20]
-        for o_tid, _ in oldest_active:
-            active_tasks.pop(o_tid, None)
+    """Archive finished tasks above the limit; books still waiting must stay visible."""
+    if len(active_tasks) <= MAX_ACTIVE_TASKS:
+        return
+    oldest_first = sorted(active_tasks, key=lambda tid: active_tasks[tid].get(FIELD_LAST_UPDATE, 0))
+    finished = [
+        tid
+        for tid in oldest_first
+        if active_tasks[tid].get(FIELD_STATUS) in (STATUS_SUCCESS, STATUS_ERROR)
+    ]
+    _archive_task_items(finished[: len(active_tasks) - MAX_ACTIVE_TASKS])
+    if len(active_tasks) > MAX_UNFINISHED_TASKS:
+        for tid in oldest_first[: len(active_tasks) - MAX_UNFINISHED_TASKS]:
+            active_tasks.pop(tid, None)
 
 
 def prune_tasks(now: float | None = None) -> None:

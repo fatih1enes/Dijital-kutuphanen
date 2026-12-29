@@ -30,6 +30,7 @@ import weakref
 from concurrent.futures import ThreadPoolExecutor
 from typing import Any
 
+from app import upload_spool
 from app.constants import DEFAULT_GEMINI_MODEL, LIBRARY_ROOT, MAX_CONCURRENT_TASKS
 from app.prompts import build_pdf_analysis_prompt
 from app.tasks import GeminiRateLimiter
@@ -69,6 +70,9 @@ LVL_ERROR = "ERROR"
 LVL_DEBUG = "DEBUG"
 KEY_FILENAME = "filename"
 KEY_FILE_HASH = "file_hash"
+
+
+NO_KEY_SUMMARY = "Yapay zekâ analizi yapılmadı (API anahtarı yok)."
 
 
 def _make_fallback_metadata(filename: str, ozet: str) -> dict:
@@ -142,7 +146,11 @@ async def _run_background_fts_index(
     """Extract full text and FTS5 chunks in a single pass after book availability."""
     from app.database import get_db_context
     from app.logger import log_event
-    from app.services.chunking_service import DocumentChunker, index_document_chunks
+    from app.services.chunking_service import (
+        DocumentChunker,
+        index_document_chunks,
+        mark_structured_index_current,
+    )
 
     try:
         async with _get_bg_index_semaphore():
@@ -175,17 +183,18 @@ async def _run_background_fts_index(
                 if chunks:
                     indexed_count = await index_document_chunks(bg_db, chunks)
                     if not final_path.lower().endswith(".pdf"):
-                        max_page = max((int(c.get("sayfa_no") or 0) for c in chunks), default=0)
-                        if max_page > 0:
-                            await bg_db.conn.execute(
-                                """
-                                UPDATE kitaplar
-                                SET sayfa_sayisi = ?
-                                WHERE dosya_hash = ? AND COALESCE(sayfa_sayisi, 0) < ?
-                                """,
-                                (max_page, file_hash, max_page),
-                            )
-                            await bg_db.conn.commit()
+                        last_page = max(int(c.get("sayfa_no") or 0) for c in chunks)
+                        await bg_db.conn.execute(
+                            "UPDATE kitaplar SET sayfa_sayisi = ? WHERE dosya_hash = ?",
+                            (last_page, file_hash),
+                        )
+                        # A saved table of contents may still point at older page numbers.
+                        await bg_db.conn.execute(
+                            "DELETE FROM kitap_toc WHERE dosya_hash = ? "
+                            "AND (source LIKE 'epub_%' OR source LIKE 'txt_%')",
+                            (file_hash,),
+                        )
+                        await mark_structured_index_current(bg_db, file_hash)
                     log_event(
                         LOG_CATEGORY_DATABASE,
                         LVL_INFO,
@@ -206,6 +215,19 @@ async def _run_background_fts_index(
             )
         except Exception as log_err:
             logger.debug("Could not log background FTS5 indexing error: %s", log_err)
+
+
+async def schedule_outdated_reindex() -> int:
+    """Re-index EPUB/TXT books whose search results still use older page numbers."""
+    from app.database import get_db_context
+    from app.services.chunking_service import find_books_with_outdated_index
+
+    async with get_db_context() as db:
+        outdated = await find_books_with_outdated_index(db)
+    for path, filename, file_hash in outdated:
+        if os.path.exists(path):
+            _schedule_background_fts_index(path, filename, file_hash)
+    return len(outdated)
 
 
 def _schedule_background_fts_index(
@@ -369,6 +391,7 @@ def _process_pdf_in_worker(
     base_url: str | None,
 ) -> dict:
     """Run CPU and I/O-bound document processing in a background worker thread."""
+    from app.config import can_use_ai, resolve_ai_credentials
     from app.logger import log_event
     from app.tasks import update_task_status
 
@@ -399,23 +422,30 @@ def _process_pdf_in_worker(
         char_count=char_len,
     )
 
-    # Step 2: Multimodal vision fallback for scanned documents
-    vision_pdf_path = _prepare_vision_pdf(
-        tmp_path, filename, task_id, char_len, is_epub, is_txt, config
+    # Steps 2-3 need an AI model; without one the book is added under its file name
+    ai_provider, ai_key, _, _ = resolve_ai_credentials(
+        provider=provider, api_key=api_key, cfg=config
     )
+    if can_use_ai(ai_provider, ai_key):
+        # Step 2: Multimodal vision fallback for scanned documents
+        vision_pdf_path = _prepare_vision_pdf(
+            tmp_path, filename, task_id, char_len, is_epub, is_txt, config
+        )
 
-    # Step 3: Standalone AI analysis
-    data = _analyze_with_ai_safely(
-        task_id,
-        filename,
-        text_for_ai,
-        provider,
-        api_key,
-        config,
-        model_name,
-        base_url,
-        vision_pdf_path,
-    )
+        # Step 3: Standalone AI analysis
+        data = _analyze_with_ai_safely(
+            task_id,
+            filename,
+            text_for_ai,
+            provider,
+            api_key,
+            config,
+            model_name,
+            base_url,
+            vision_pdf_path,
+        )
+    else:
+        data = _make_fallback_metadata(filename, NO_KEY_SUMMARY)
 
     # Step 4: Extract cover
     update_task_status(task_id, STATUS_PROCESSING, 70, "Kapak görseli hazırlanıyor...")
@@ -635,7 +665,7 @@ def _analyze_pdf_standalone(
     pdf_path: str | None = None,
 ) -> dict:
     """Standalone AI document analysis using prompts module and retry helper."""
-    from app.config import is_real_api_key, load_config, resolve_ai_credentials
+    from app.config import can_use_ai, is_real_api_key, load_config, resolve_ai_credentials
     from app.logger import log_event
     from app.services.ai_service import AIService
 
@@ -649,8 +679,8 @@ def _analyze_pdf_standalone(
         is_key_fn=is_real_api_key,
     )
 
-    if not api_key and provider not in ["ollama", "lmstudio"]:
-        return _make_fallback_metadata(filename, "Analiz başarısız (API anahtarı yok).")
+    if not can_use_ai(provider, api_key):
+        return _make_fallback_metadata(filename, NO_KEY_SUMMARY)
 
     ai_service = AIService()
     max_chars = cfg.get("ai_max_chars", 50000)
@@ -932,7 +962,12 @@ class TaskQueue:
             self._executor = ThreadPoolExecutor(max_workers=self._max_workers)
 
     async def enqueue(self, task_data: dict) -> None:
-        """Add a PDF processing job to the internal queue."""
+        """Add a document processing job to the queue and keep it on disk until it is done."""
+        await upload_spool.persist_job(task_data)
+        await self.requeue(task_data)
+
+    async def requeue(self, task_data: dict) -> None:
+        """Put a job that is already kept on disk into the in-memory queue."""
         self.ensure_active_loop()
         await self._queue.put(task_data)
 
@@ -965,7 +1000,10 @@ class TaskQueue:
                 self._queue.task_done()
                 continue
 
+            interrupted = False
             try:
+                await upload_spool.mark_started(task_id)
+
                 # ── Phase 1: CPU-heavy work in background thread pool ────
                 fn_low = str(task_data.get("filename") or "").lower()
                 fmt_label = (
@@ -1027,13 +1065,21 @@ class TaskQueue:
                         task_id=task_id,
                     )
 
+            except asyncio.CancelledError:
+                # App is closing: the file and its record must stay for the next start
+                interrupted = True
+                raise
             except Exception as e:
                 log_event(LOG_CATEGORY_UPLOAD, "ERROR", f"PDF processing error: {e}")
                 update_task_status(
                     task_id, STATUS_ERROR, 100, f"Hata oluştu: {str(e)}", log_state="error"
                 )
             finally:
-                await _cleanup_temp_file_safely(tmp_path)
+                if interrupted:
+                    await upload_spool.mark_interrupted(task_id)
+                else:
+                    await _cleanup_temp_file_safely(tmp_path)
+                    await upload_spool.forget_job(task_id)
                 self._queue.task_done()
 
     def shutdown(self, wait: bool = True, cancel_futures: bool = True) -> None:

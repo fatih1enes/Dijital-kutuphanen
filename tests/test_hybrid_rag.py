@@ -239,7 +239,9 @@ class TestSinglePassAndBackgroundIndexing:
             str(txt_file), file_hash="txt_sp_hash", max_chars=400
         )
         assert len(txt_chunks) >= 2
-        assert txt_full == txt_body
+        # Pages are marked so the AI can cite them; the text itself is complete
+        assert txt_full.startswith("[Sayfa 1]\n")
+        assert txt_full.count("Tek okuma optimizasyonu") == 60
         assert all(c["dosya_hash"] == "txt_sp_hash" for c in txt_chunks)
 
     @pytest.mark.asyncio

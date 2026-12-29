@@ -560,7 +560,6 @@ async def test_phase3_thumbnails_bookmarks_ocr_and_rich_epub_ux(live_server_url:
 @pytest.mark.asyncio
 async def test_phase4_5_neural_tts_karaoke_fsrs_and_offline_vault_ux(live_server_url: str) -> None:
     """Verify Neural TTS mini-player & 60fps karaoke layer, Offline Vault zero-network reload, Heatmap & FSRS Studio."""
-    import base64
     import io
     import json
     import wave
@@ -572,7 +571,8 @@ async def test_phase4_5_neural_tts_karaoke_fsrs_and_offline_vault_ux(live_server
         wf.setsampwidth(1)
         wf.setframerate(8000)
         wf.writeframes(b"\x80" * (8000 * 2))
-    wav_data_url = "data:audio/wav;base64," + base64.b64encode(wav_buf.getvalue()).decode("ascii")
+    # Served from the app's own audio path: the page's CSP allows no data: audio
+    audio_url = f"/api/tts/audio/{'a' * 32}"
 
     async with playwright_async.async_playwright() as p:
         browser = await p.chromium.launch(headless=True)
@@ -603,7 +603,7 @@ async def test_phase4_5_neural_tts_karaoke_fsrs_and_offline_vault_ux(live_server
                 "available": True,
                 "cached": True,
                 "audio_key": "a" * 32,
-                "audio_url": wav_data_url,
+                "audio_url": audio_url,
                 "voice": "tr-TR-EmelNeural",
                 "spoken_text": "Chapter 1 Epistemology and Digital Libraries",
                 "duration_ms": 2000.0,
@@ -620,6 +620,10 @@ async def test_phase4_5_neural_tts_karaoke_fsrs_and_offline_vault_ux(live_server
             )
 
         await page.route("**/api/tts/synthesize", handle_tts_synth)
+        await page.route(
+            f"**{audio_url}",
+            lambda route: route.fulfill(content_type="audio/wav", body=wav_buf.getvalue()),
+        )
         await page.locator("#pdf-tts-btn").click()
 
         mini_player = page.locator("#tts-mini-player")

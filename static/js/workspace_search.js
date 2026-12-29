@@ -237,49 +237,66 @@
       }
     }
 
-    // Iterative fast page scanner with token-based cancellation (supports PDF, EPUB & TXT)
+    function makeSearchPage(rawText) {
+      const { rawNorm, folded } = normalizeSearchString(rawText);
+      return { text: rawNorm, textLower: folded };
+    }
+
+    // Same limit as the text layer: below this the page is a scan and only OCR has its words
+    const MIN_NATIVE_PAGE_CHARS = 15;
+
+    async function loadOcrTexts() {
+      const hash = activeWorkspaceBook?.hash;
+      if (!hash) return;
+      try {
+        const res = await apiFetch(`/api/books/${encodeURIComponent(hash)}/ocr-text`);
+        const data = res?.ok ? await res.json() : null;
+        if (data?.pages && activeWorkspaceBook?.hash === hash) Object.assign(pdfOcrTexts, data.pages);
+      } catch (err) {
+        console.warn('OCR metinleri alınamadı:', err);
+      }
+    }
+
+    // Reads every page's text (PDF, EPUB & TXT). Returns null when a newer search has started,
+    // otherwise the page numbers that have neither text nor OCR text.
     async function scanPagesIteratively(myToken, pageCount, query, normalizedQuery) {
+      const unreadPages = [];
+      let ocrLoaded = false;
       for (let p = 1; p <= pageCount; p++) {
-        if (myToken !== pdfSearchToken) return false;
+        if (myToken !== pdfSearchToken) return null;
 
         let pageData = pdfSearchTextCache[p];
-        if (!pageData) {
-          if (isDocReaderMode) {
-            const pgObj = docReaderPages[p - 1];
-            const blocks = Array.isArray(pgObj?.blocks) ? pgObj.blocks : [];
-            const rawParts = [];
-            if (pgObj?.title) rawParts.push(pgObj.title);
-            blocks.forEach(b => { if (b?.text) rawParts.push(b.text); });
-            const { rawNorm, folded } = normalizeSearchString(rawParts.join(' '));
-            pageData = { text: rawNorm, textLower: folded };
-            pdfSearchTextCache[p] = pageData;
-          } else if (pdfDoc) {
-            try {
-              const page = await pdfDoc.getPage(p);
-              if (myToken !== pdfSearchToken) return false;
-              const textContent = await page.getTextContent();
-              if (myToken !== pdfSearchToken) return false;
-              const textParts = textContent.items.map(item => item.str || "");
-              const { rawNorm, folded } = normalizeSearchString(textParts.join(" "));
-              pageData = {
-                text: rawNorm,
-                textLower: folded,
-                items: textContent.items
-              };
-              pdfSearchTextCache[p] = pageData;
-            } catch (err) {
-              console.warn("Sayfa metni taranamadı:", p, err);
+        if (!pageData && isDocReaderMode) {
+          const pgObj = docReaderPages[p - 1];
+          const blocks = Array.isArray(pgObj?.blocks) ? pgObj.blocks : [];
+          pageData = makeSearchPage([getDocPageKicker(pgObj), ...blocks.map(b => b?.text)].filter(Boolean).join(' '));
+          pdfSearchTextCache[p] = pageData;
+        } else if (!pageData && pdfDoc) {
+          try {
+            const page = await pdfDoc.getPage(p);
+            if (myToken !== pdfSearchToken) return null;
+            const textContent = await page.getTextContent();
+            if (myToken !== pdfSearchToken) return null;
+            pageData = makeSearchPage(textContent.items.map(item => item.str || '').join(' '));
+            if (pageData.text.length < MIN_NATIVE_PAGE_CHARS) {
+              if (!pdfOcrTexts[p] && !ocrLoaded) {
+                ocrLoaded = true;
+                await loadOcrTexts();
+                if (myToken !== pdfSearchToken) return null;
+              }
+              if (pdfOcrTexts[p] === undefined) unreadPages.push(p);
+              else pageData = makeSearchPage(pdfOcrTexts[p]);
             }
+            // A scan without OCR text is looked up again in the next search
+            if (pageData.text.length >= MIN_NATIVE_PAGE_CHARS) pdfSearchTextCache[p] = pageData;
+          } catch (err) {
+            console.warn("Sayfa metni taranamadı:", p, err);
           }
         }
 
-        if (myToken !== pdfSearchToken) return false;
-
-        if (pageData) {
-          collectMatchesForPage(p, pageData, query, normalizedQuery);
-        }
+        if (pageData) collectMatchesForPage(p, pageData, query, normalizedQuery);
       }
-      return true;
+      return unreadPages;
     }
 
     function _applyPdfSearchResults(totalMatches, query) {
@@ -346,8 +363,8 @@
       pdfSearchPageMatchesCount = {};
       document.querySelectorAll('.pdf-search-highlight').forEach(el => el.remove());
 
-      const completed = await scanPagesIteratively(myToken, pdfPageCount, query, normalizedQuery);
-      if (!completed || myToken !== pdfSearchToken) return;
+      const unreadPages = await scanPagesIteratively(myToken, pdfPageCount, query, normalizedQuery);
+      if (unreadPages === null || myToken !== pdfSearchToken) return;
 
       const totalMatches = pdfSearchResults.length;
       if (totalMatches > 0) {
@@ -355,6 +372,37 @@
       } else {
         _applyPdfSearchZeroResults(query);
       }
+      if (unreadPages.length > 0 && await looksScanned(unreadPages) && myToken === pdfSearchToken) {
+        showUnreadScansNotice(unreadPages.length, totalMatches === 0);
+      }
+    }
+
+    // Pages without text are scans only if they hold a picture; otherwise they are simply blank
+    async function looksScanned(pageNums) {
+      const ops = window.pdfjsLib?.OPS || {};
+      const imageOps = new Set([ops.paintImageXObject, ops.paintInlineImageXObject, ops.paintImageMaskXObject]);
+      const sample = [0, 0.5, 1].map(part => pageNums[Math.round((pageNums.length - 1) * part)]);
+      for (const p of new Set(sample)) {
+        try {
+          const page = await pdfDoc?.getPage(p);
+          const list = await page?.getOperatorList();
+          if (list?.fnArray.some(fn => imageOps.has(fn))) return true;
+        } catch (err) {
+          console.debug('Sayfa içeriği incelenemedi:', p, err);
+        }
+      }
+      return false;
+    }
+
+    function showUnreadScansNotice(count, openDrawer) {
+      const drawerList = document.getElementById('pdf-search-drawer-list');
+      if (!drawerList) return;
+      const notice = document.createElement('div');
+      notice.className = 'pdf-search-scan-notice';
+      notice.innerHTML = `<span>${count} taranmış sayfa henüz okunmadı, bu yüzden aramaya girmedi.</span>
+        <button type="button" onclick="triggerCurrentBookOcrIndex()">Tümünü oku</button>`;
+      drawerList.prepend(notice);
+      if (openDrawer && !isPdfSearchDrawerOpen) togglePdfSearchResultsDrawer();
     }
 
     function populateSearchDrawer(query, isZero) {
@@ -493,7 +541,7 @@
           acceptNode(node) {
             if (!node.nodeValue) return NodeFilter.FILTER_REJECT;
             const parent = node.parentElement;
-            if (parent && (parent.classList.contains('endOfContent') || parent.classList.contains('doc-sheet-footer'))) {
+            if (parent && (parent.classList.contains('endOfContent') || parent.closest('.doc-sheet-footer, .epub-footnote-ref'))) {
               return NodeFilter.FILTER_REJECT;
             }
             return NodeFilter.FILTER_ACCEPT;
@@ -501,11 +549,19 @@
         }
       );
 
+      // Formatting splits one word into several nodes, so words are separated only between blocks
+      const blockOf = (node) => (isDocReaderMode
+        ? node.parentElement?.closest('p, h1, h2, h3, blockquote, pre, td, th, figcaption, div')
+        : node);
+      let prevBlock = null;
       let cur = walker.nextNode();
       while (cur) {
         const val = cur.nodeValue;
         if (val.length > 0) {
-          if (foldedChars.length > 0 && foldedChars[foldedChars.length - 1] !== ' ' && !/\s/.test(val[0])) {
+          const block = blockOf(cur);
+          const startsBlock = block !== prevBlock;
+          prevBlock = block;
+          if (startsBlock && foldedChars.length > 0 && foldedChars[foldedChars.length - 1] !== ' ' && !/\s/.test(val[0])) {
             foldedChars.push(' ');
             locMap.push(null);
           }

@@ -4,14 +4,22 @@ let logBatchQueue = [];
 let logBatchTimer = null;
 let wsBooksDebounceTimer = null;
 
-function debouncedLoadBooksWs(page = 1, append = false) {
+const WS_BOOKS_MAX_WAIT_MS = 3000;
+let wsBooksFirstRequest = 0;
+
+// Many books can finish one after another; the shelf still has to refresh in between
+function debouncedLoadBooksWs() {
+  const now = Date.now();
   if (wsBooksDebounceTimer) clearTimeout(wsBooksDebounceTimer);
+  else wsBooksFirstRequest = now;
+  const quietTime = typeof isBulkUpload === 'function' && isBulkUpload() ? WS_BOOKS_MAX_WAIT_MS : 300;
+  const wait = Math.max(0, Math.min(quietTime, wsBooksFirstRequest + WS_BOOKS_MAX_WAIT_MS - now));
   wsBooksDebounceTimer = setTimeout(() => {
     wsBooksDebounceTimer = null;
     if (typeof loadBooksFromAPI === 'function') {
-      void loadBooksFromAPI(page, append);
+      void loadBooksFromAPI();
     }
-  }, 300);
+  }, wait);
 }
 
 function setLogsConnectionStatus(status) {
@@ -141,7 +149,7 @@ function handleWsTaskMessage(data) {
     updateOpsUI(window.lastActiveTasks, window.lastArchivedTasks);
   }
   if (typeof updateUploadCards === 'function') {
-    updateUploadCards({ ...window.lastActiveTasks, ...window.lastArchivedTasks });
+    updateUploadCards({ [tid]: task });
   }
 }
 
@@ -174,7 +182,7 @@ function handleWsTelegramSyncMessage(data) {
     case 'finished':
       showTelegramToast(data.message || 'Telegram senkronizasyonu tamamlandı.', 'success');
       if (typeof cleanupTelegramDlCards === 'function') cleanupTelegramDlCards();
-      debouncedLoadBooksWs(1, false);
+      debouncedLoadBooksWs();
       break;
     case 'flood_wait':
       showTelegramToast(data.message, 'warning');
@@ -249,6 +257,8 @@ function initWebSocket() {
     window.wsReconnectDelay = 1500; // Reset backoff on successful connection
     setLogsConnectionStatus('online');
     startHeartbeat();
+    // Results sent while the connection was down are not repeated
+    if (window.uploadingCards?.size > 0 && typeof fetchTasksFromAPI === 'function') void fetchTasksFromAPI();
   };
 
   window.ws.onmessage = (event) => {
@@ -270,7 +280,7 @@ function initWebSocket() {
         updateCategoryCounters();
         renderLogsModalBody();
       } else if (msg.type === "library_update") {
-        debouncedLoadBooksWs(1, false);
+        debouncedLoadBooksWs();
       } else if (msg.type === "task") {
         handleWsTaskMessage(msg.data);
       } else if (msg.type === "telegram_sync") {

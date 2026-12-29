@@ -77,6 +77,13 @@ def _get_cached_full_text(pdf_path: str) -> str:
     return ""
 
 
+def _extract_marked_full_text(book_path: str) -> str:
+    """Read a whole book with [Sayfa N] marks that match the reader's page numbers."""
+    from app.services.chunking_service import DocumentChunker
+
+    return DocumentChunker.extract_chunks_and_full_text(book_path, "")[1]
+
+
 def _get_cached_full_text_char_count(pdf_path: str) -> int:
     """Return cached full-text character count for a book if available."""
     return len(_get_cached_full_text(pdf_path))
@@ -200,9 +207,7 @@ async def workspace_load_book(
         elif not os.path.exists(dosya_yolu):
             return {"success": False, "error": "PDF dosyası bulunamadı."}
         else:
-            from app.pdf import extract_text_from_pdf
-
-            full_text = await asyncio.to_thread(extract_text_from_pdf, dosya_yolu, max_pages=0)
+            full_text = await asyncio.to_thread(_extract_marked_full_text, dosya_yolu)
             if full_text:
                 try:
                     await asyncio.to_thread(_write_text_file, txt_path, full_text)
@@ -425,19 +430,7 @@ async def _load_book_text_or_pdf(
 
     full_text = _get_cached_full_text(k_yolu)
     if not full_text:
-        lower_p = k_yolu.lower()
-        if lower_p.endswith(".epub"):
-            from app.epub import extract_text_from_epub
-
-            full_text = await asyncio.to_thread(extract_text_from_epub, k_yolu, max_chars=250000)
-        elif lower_p.endswith(".txt"):
-            from app.epub import extract_text_from_txt
-
-            full_text = await asyncio.to_thread(extract_text_from_txt, k_yolu, max_chars=250000)
-        else:
-            from app.pdf import extract_text_from_pdf
-
-            full_text = await asyncio.to_thread(extract_text_from_pdf, k_yolu, max_pages=0)
+        full_text = await asyncio.to_thread(_extract_marked_full_text, k_yolu)
         for sfx in (EXT_FULL_TXT, EXT_TXT):
             try:
                 await asyncio.to_thread(_write_text_file, k_yolu + sfx, full_text)

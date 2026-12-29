@@ -11,7 +11,9 @@ from app.logger import log_event
 # In-memory handoff tokens: token -> { file_hash, page_number, expires_at }
 _HANDOFF_LOCK = threading.Lock()
 _HANDOFF_TOKENS: dict[str, dict[str, Any]] = {}
-_HANDOFF_TTL_SECONDS = 60 * 60 * 24 * 30  # 30 days passkey continuity for mobile sessions
+# A QR code is a bearer credential displayed on screen.  Keep it short-lived and
+# single-use so a photograph of the code cannot become a persistent login.
+_HANDOFF_TTL_SECONDS = 15 * 60
 
 
 ROUTING_PROBE_HOST = socket.inet_ntoa(bytes([10, 255, 255, 255]))
@@ -42,7 +44,7 @@ def get_local_lan_ip() -> str:
 
 
 def create_handoff_token(file_hash: str, page_number: int) -> str:
-    """Create a temporary single-use token for reading handoff."""
+    """Create a temporary, single-use token for reading handoff."""
     token = secrets.token_urlsafe(18)
     now = time.time()
     with _HANDOFF_LOCK:
@@ -61,7 +63,7 @@ def create_handoff_token(file_hash: str, page_number: int) -> str:
 
 
 def consume_handoff_token(token: str) -> dict[str, Any] | None:
-    """Validate and retrieve handoff token data (reusable passkey for mobile session continuity)."""
+    """Atomically redeem a valid handoff token exactly once."""
     with _HANDOFF_LOCK:
         entry = _HANDOFF_TOKENS.get(token)
         if not entry:
@@ -69,6 +71,7 @@ def consume_handoff_token(token: str) -> dict[str, Any] | None:
         if time.time() > entry["expires_at"]:
             _HANDOFF_TOKENS.pop(token, None)
             return None
+        _HANDOFF_TOKENS.pop(token, None)
         return dict(entry)
 
 

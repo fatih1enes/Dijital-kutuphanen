@@ -414,13 +414,10 @@
       };
     }
 
-    function _applyLoadedBooksData(data, page, append) {
-      const items = data.items || [];
-      window.totalBooks = data.total || 0;
-      window.currentPage = page;
-
-      const mapped = items.map(mapBookRow);
-      window.allBooks = append ? (window.allBooks || []).concat(mapped) : mapped;
+    function _applyLoadedBooks(books, total) {
+      window.allBooks = books;
+      window.totalBooks = Math.max(total, books.length);
+      window.isLibraryPartlyLoaded = books.length < total;
       if (window.OfflineVault && typeof window.OfflineVault.saveCatalogSnapshot === 'function') {
         void window.OfflineVault.saveCatalogSnapshot(window.allBooks);
       }
@@ -428,25 +425,51 @@
       updateLibraryZoneVisibility(window.allBooks.length > 0 || uploadingCards.size > 0);
 
       buildCategoryTags();
-      if (page === 1) {
-        void loadCollectionsFromAPI();
-      }
       updateStats();
-      if (append) {
-        window._skipNextGridFlip = true;
-      }
       render();
     }
 
-    async function loadBooksFromAPI(page = 1, append = false) {
+    const FIRST_BOOKS_LIMIT = 250;
+    const BOOKS_REQUEST_LIMIT = 1000; // the most the server returns at once
+
+    async function _fetchBooksPage(page, limit) {
+      const response = await apiFetch(`/api/books?page=${page}&limit=${limit}&_t=${Date.now()}`);
+      if (response?.status === 401) {
+        window.location.href = '/login';
+        return null;
+      }
+      if (!response?.ok) {
+        throw new Error(`API hata kodu: ${response ? response.status : 'Bilinmeyen'}`);
+      }
+      const data = await response.json();
+      return { items: (data.items || []).map(mapBookRow), total: data.total || 0 };
+    }
+
+    async function _fetchAllBooks() {
+      const byHash = new Map();
+      for (let page = 1; ; page++) {
+        const part = await _fetchBooksPage(page, BOOKS_REQUEST_LIMIT);
+        if (!part) return null;
+        const sizeBefore = byHash.size;
+        part.items.forEach(b => byHash.set(b.hash, b));
+        if (byHash.size >= part.total || byHash.size === sizeBefore) {
+          return { items: [...byHash.values()], total: part.total };
+        }
+      }
+    }
+
+    // Search, filters and sorting work on the list in memory, so it always holds the whole library.
+    // Cards are drawn a part at a time (see getRenderedBooks in ui_core.js).
+    async function loadBooksFromAPI() {
       if (window.isLoadingMore) {
-        if (!append) pendingBookReload = true;
+        pendingBookReload = true;
         return;
       }
       window.isLoadingMore = true;
 
       // Initial load: show skeleton cards cleanly without flashing empty-state hero if user has books
-      if (page === 1 && !append && (!window.allBooks || window.allBooks.length === 0)) {
+      const isFirstLoad = !window.allBooks || window.allBooks.length === 0;
+      if (isFirstLoad) {
         if (_safeLsGet('kutuphane_has_books') === '1') {
           const importZone = document.getElementById('import-zone');
           const mainContent = document.getElementById('main-content');
@@ -460,19 +483,23 @@
         }
       }
       try {
-        const response = await apiFetch(`/api/books?page=${page}&limit=250&_t=${Date.now()}`);
-        if (response?.status === 401) {
-          window.location.href = '/login';
-          return;
+        let result = null;
+        if (isFirstLoad) {
+          // Show the first books at once; a large library follows in a moment
+          result = await _fetchBooksPage(1, FIRST_BOOKS_LIMIT);
+          if (!result) return;
+          _applyLoadedBooks(result.items, result.total);
         }
-        if (!response?.ok) {
-          throw new Error(`API hata kodu: ${response ? response.status : 'Bilinmeyen'}`);
+        if (!result || result.total > result.items.length) {
+          result = await _fetchAllBooks();
+          if (!result) return;
+          _applyLoadedBooks(result.items, result.total);
         }
-        const data = await response.json();
-        _applyLoadedBooksData(data, page, append);
+        void loadCollectionsFromAPI();
       } catch (error) {
         console.error("Kitaplar yüklenirken hata:", error);
-        if (window.OfflineVault && typeof window.OfflineVault.loadCatalogSnapshot === 'function') {
+        const hasBooks = window.allBooks && window.allBooks.length > 0;
+        if (!hasBooks && window.OfflineVault && typeof window.OfflineVault.loadCatalogSnapshot === 'function') {
           const snap = await window.OfflineVault.loadCatalogSnapshot();
           if (Array.isArray(snap) && snap.length > 0) {
             window.allBooks = snap;
@@ -496,7 +523,7 @@
         window.isLoadingMore = false;
         if (pendingBookReload) {
           pendingBookReload = false;
-          void loadBooksFromAPI(1, false);
+          void loadBooksFromAPI();
         }
       }
     }
@@ -513,7 +540,7 @@
       const colTrigger = document.getElementById('collection-trigger');
       if (colTrigger) colTrigger.textContent = 'Tüm Koleksiyonlar';
       if (typeof buildCategoryTags === 'function') buildCategoryTags();
-      render();
+      renderUpToBook(fileHash);
       setTimeout(() => {
         const existingCard = document.getElementById(`book-${fileHash}`);
         if (existingCard) {
@@ -526,23 +553,143 @@
       }, 150);
     }
 
+    // ─── TOPLU YÜKLEME ───────────────────────────────────────────────────
+    // Only a few books get a card of their own; one strip counts all of them.
+    const MAX_VISIBLE_UPLOAD_CARDS = 6;
+    const MAX_PARALLEL_UPLOADS = 3;
+    const uploadSendQueue = [];
+    let sendingUploads = 0;
+    let uploadUiTimer = null;
+    let uploadPreviewChain = Promise.resolve();
+    const uploadBatch = { pending: new Set(), total: 0, added: 0, existing: 0, failed: [] };
+
+    function isBulkUpload() {
+      return uploadBatch.total > MAX_VISIBLE_UPLOAD_CARDS;
+    }
+
+    function trackUpload(tempId) {
+      if (uploadBatch.pending.size === 0) {
+        Object.assign(uploadBatch, { total: 0, added: 0, existing: 0, failed: [] });
+      }
+      uploadBatch.pending.add(tempId);
+      uploadBatch.total++;
+    }
+
+    // outcome: 'added' | 'existing' | 'failed' | 'dropped' (left the list without a result)
+    function settleUpload(tempId, outcome, filename = '', reason = '') {
+      if (!uploadBatch.pending.delete(tempId)) return;
+      if (outcome === 'failed') uploadBatch.failed.push({ filename, reason });
+      else if (outcome === 'dropped') uploadBatch.total--;
+      else uploadBatch[outcome]++;
+
+      if (uploadBatch.pending.size === 0 && isBulkUpload() && uploadBatch.failed.length === 0) {
+        if (typeof showToast === 'function') showToast(`Toplu yükleme bitti: ${describeUploadBatch()}`, 'success', 6000);
+      }
+      scheduleUploadUi();
+    }
+
+    function describeUploadBatch() {
+      const parts = [`${uploadBatch.added} kitap eklendi`];
+      if (uploadBatch.existing > 0) parts.push(`${uploadBatch.existing} kitap zaten vardı`);
+      if (uploadBatch.failed.length > 0) parts.push(`${uploadBatch.failed.length} dosya eklenemedi`);
+      if (uploadBatch.pending.size > 0) parts.push(`${uploadBatch.pending.size} sırada`);
+      return parts.join(' · ');
+    }
+
+    function renderUploadBatch() {
+      const box = document.getElementById('upload-batch');
+      if (!box) return;
+      const running = uploadBatch.pending.size > 0;
+      const failed = uploadBatch.failed;
+      box.hidden = !isBulkUpload() || (!running && failed.length === 0);
+      if (box.hidden) return;
+      const done = uploadBatch.total - uploadBatch.pending.size;
+      document.getElementById('upload-batch-title').textContent = running ? 'Kitaplar ekleniyor' : 'Yükleme bitti';
+      document.getElementById('upload-batch-count').textContent = `${done} / ${uploadBatch.total}`;
+      document.getElementById('upload-batch-bar').style.transform = `scaleX(${(done / uploadBatch.total).toFixed(3)})`;
+      document.getElementById('upload-batch-note').textContent = describeUploadBatch();
+      document.getElementById('upload-batch-close').hidden = running;
+      const details = document.getElementById('upload-batch-failed');
+      details.hidden = failed.length === 0;
+      const list = document.getElementById('upload-batch-failed-list');
+      if (list.childElementCount > failed.length) list.replaceChildren();
+      for (const { filename, reason } of failed.slice(list.childElementCount)) {
+        const item = document.createElement('li');
+        item.textContent = reason ? `${filename}: ${reason}` : filename;
+        list.appendChild(item);
+      }
+    }
+
+    function dismissUploadBatch() {
+      if (uploadBatch.pending.size > 0) return;
+      Object.assign(uploadBatch, { total: 0, added: 0, existing: 0, failed: [] });
+      renderUploadBatch();
+    }
+    window.dismissUploadBatch = dismissUploadBatch;
+
+    // Hundreds of cards can change at once; the counters are drawn once for all of them
+    function scheduleUploadUi() {
+      if (uploadUiTimer) return;
+      uploadUiTimer = setTimeout(() => {
+        uploadUiTimer = null;
+        renderUploadBatch();
+        updateLibraryZoneVisibility((window.allBooks?.length > 0) || uploadingCards.size > 0);
+        if (typeof window.syncUploadEmptyState === 'function') window.syncUploadEmptyState();
+      }, 60);
+    }
+
+    function showWaitingUploadCards() {
+      const grid = document.getElementById('grid-view');
+      if (!grid) return;
+      const shown = [];
+      const waiting = [];
+      uploadingCards.forEach(holder => (holder.card.isConnected ? shown : waiting).push(holder));
+      let last = shown.at(-1)?.card;
+      waiting.slice(0, Math.max(0, MAX_VISIBLE_UPLOAD_CARDS - shown.length)).forEach(holder => {
+        if (last?.parentNode === grid) last.after(holder.card);
+        else grid.prepend(holder.card);
+        last = holder.card;
+        queueUploadPreview(holder);
+      });
+    }
+
+    function queueUploadPreview(holder) {
+      if (!holder.file) return;
+      uploadPreviewChain = uploadPreviewChain.then(async () => {
+        if (!holder.card.isConnected || holder.coverLoaded) return;
+        const url = await renderPdfPreview(holder.file);
+        if (url && holder.placeholder && !holder.coverLoaded) {
+          holder.placeholder.innerHTML = `<img src="${url}" alt="${esc(holder.filename)}" loading="lazy" onload="this.classList.add('loaded')">`;
+        }
+      }).catch(err => console.warn("Önizleme hatası:", err));
+    }
+
+    function bindUploadTask(taskId, tempId) {
+      taskToTemp.set(taskId, tempId);
+      const holder = uploadingCards.get(tempId);
+      if (holder) holder.boundAt = Date.now();
+    }
+
+    function failUpload(tempId, filename, message) {
+      settleUpload(tempId, 'failed', filename, message);
+      if (!isBulkUpload() && typeof showToast === 'function') showToast(message, 'error', 5500);
+      const holder = uploadingCards.get(tempId);
+      if (!holder?.card?.isConnected) {
+        removeUploadingCard(tempId, false, true);
+        return;
+      }
+      holder.card.classList.remove('uploading');
+      holder.card.classList.add('is-upload-error');
+      if (holder.label) holder.label.textContent = message;
+      setTimeout(() => removeUploadingCard(tempId, false), 3200);
+    }
+
     async function uploadFile(file, tempId) {
       const formData = new FormData();
       formData.append('file', file);
 
-      // Etkinlik Merkezi kapsülünü paneli zorla açmadan nazikçe bilgilendir
-      const opsToggle = document.getElementById('ops-toggle');
-      if (opsToggle) {
-        opsToggle.classList.remove('ops-toggle-pulse');
-        void opsToggle.offsetWidth;
-        opsToggle.classList.add('ops-toggle-pulse');
-      }
-      if (typeof fetchTasksFromAPI === 'function') {
-        void fetchTasksFromAPI();
-      }
-
       const placeholder = uploadingCards.get(tempId);
-      if (placeholder) placeholder.label.textContent = 'Sunucuya aktarılıyor...';
+      if (placeholder?.label) placeholder.label.textContent = 'Sunucuya aktarılıyor...';
 
       try {
         const response = await apiFetch('/api/upload', {
@@ -550,65 +697,62 @@
           body: formData,
           timeout: 180000
         });
+        if (placeholder) placeholder.unsent = false;
         if (!response) {
           removeUploadingCard(tempId, false);
           return;
         }
         const result = await response.json().catch(() => ({}));
         if (!response.ok) {
-          const errMsg = result?.detail || result?.error || `Yükleme reddedildi (${response.status})`;
-          if (typeof showToast === 'function') showToast(errMsg, 'error', 5500);
-          const holder = uploadingCards.get(tempId);
-          if (holder?.card) {
-            holder.card.classList.remove('uploading');
-            holder.card.classList.add('is-upload-error');
-            if (holder.label) holder.label.textContent = errMsg;
-          }
-          setTimeout(() => removeUploadingCard(tempId, false), 3200);
+          failUpload(tempId, file.name, result?.detail || result?.error || `Yükleme reddedildi (${response.status})`);
           return;
         }
         if (result?.status === 'exists') {
-          handleExistingUploadedBook(result.file_hash, tempId);
+          settleUpload(tempId, 'existing');
+          if (isBulkUpload()) removeUploadingCard(tempId, false, true);
+          else handleExistingUploadedBook(result.file_hash, tempId);
           return;
         }
         if (result?.task_id && tempId) {
-          taskToTemp.set(result.task_id, tempId);
-          const placeholderCard = uploadingCards.get(tempId);
-          if (placeholderCard) placeholderCard.label.textContent = 'Analiz kuyruğuna girdi...';
+          bindUploadTask(result.task_id, tempId);
+          if (placeholder?.label) placeholder.label.textContent = 'Kuyruğa girdi...';
 
-          if (lastActiveTasks[result.task_id] || lastArchivedTasks[result.task_id]) {
-            updateUploadCards({ ...lastActiveTasks, ...lastArchivedTasks });
-          }
+          const task = lastActiveTasks[result.task_id] || lastArchivedTasks[result.task_id];
+          if (task) updateUploadCards({ [result.task_id]: task });
         }
       } catch (error) {
         console.error("Yükleme hatası:", error);
-        if (typeof showToast === 'function') showToast("Dosya yüklenirken sunucu bağlantısı kesildi.", "error");
-        const holder = uploadingCards.get(tempId);
-        if (holder?.card) {
-          holder.card.classList.remove('uploading');
-          holder.card.classList.add('is-upload-error');
-          if (holder.label) holder.label.textContent = 'Sunucuya bağlanılamadı';
-        }
-        setTimeout(() => removeUploadingCard(tempId, false), 3200);
+        failUpload(tempId, file.name, 'Dosya yüklenirken sunucu bağlantısı kesildi.');
       }
     }
 
-    async function prepareUpload(file, dedupeKey) {
+    function prepareUpload(file, dedupeKey) {
       const tempId = generateTempId('upload');
-      updateLibraryZoneVisibility(true);
-      const placeholder = createUploadingCard(tempId, file.name, dedupeKey);
-      uploadingCards.set(tempId, placeholder);
-
-      // İlk sayfa ön izlemesi
-      renderPdfPreview(file).then(url => {
-        if (url && placeholder?.placeholder) {
-          placeholder.placeholder.innerHTML = `<img src="${url}" alt="${esc(file.name)}" loading="lazy" onload="this.classList.add('loaded')">`;
+      createUploadingCard(tempId, file.name, dedupeKey, file);
+      uploadSendQueue.push({ file, tempId });
+      if (uploadSendQueue.length === 1 && sendingUploads === 0) {
+        // Etkinlik Merkezi kapsülünü paneli zorla açmadan nazikçe bilgilendir
+        const opsToggle = document.getElementById('ops-toggle');
+        if (opsToggle) {
+          opsToggle.classList.remove('ops-toggle-pulse');
+          void opsToggle.offsetWidth;
+          opsToggle.classList.add('ops-toggle-pulse');
         }
-      }).catch(err => {
-        console.warn("Önizleme hatası:", err);
-      });
+      }
+      sendWaitingUploads();
+    }
 
-      await uploadFile(file, tempId);
+    // A few files at a time: each request's time limit starts only when it is really sent
+    function sendWaitingUploads() {
+      while (sendingUploads < MAX_PARALLEL_UPLOADS && uploadSendQueue.length > 0) {
+        const { file, tempId } = uploadSendQueue.shift();
+        sendingUploads++;
+        void uploadFile(file, tempId).finally(() => {
+          sendingUploads--;
+          sendWaitingUploads();
+          if (sendingUploads === 0) void fetchTasksFromAPI();
+        });
+      }
     }
 
     function _setCardInkProgress(holder, pct) {
@@ -619,8 +763,7 @@
       holder.bar.style.transform = `scaleX(${scale})`;
     }
 
-    function createUploadingCard(tempId, filename, dedupeKey) {
-      const grid = document.getElementById('grid-view');
+    function createUploadingCard(tempId, filename, dedupeKey, file = null) {
       const card = document.createElement('div');
       card.className = 'book-card uploading';
       card.dataset.tempId = tempId;
@@ -642,12 +785,12 @@
       <div class="card-summary" id="ph-summary-${tempId}">Belge içeriği okunuyor ve kütüphane için analiz ediliyor.</div>
     </div>
   `;
-      grid.prepend(card);
       const emptyState = document.getElementById('empty-state');
       if (emptyState) emptyState.style.display = 'none';
-      if (typeof window.syncUploadEmptyState === 'function') window.syncUploadEmptyState();
-      return {
+      const holder = {
         card,
+        file,
+        unsent: Boolean(file),
         filename,
         bar: card.querySelector('.progress-bar span'),
         label: card.querySelector('.progress-label'),
@@ -658,14 +801,16 @@
         summary: card.querySelector(`#ph-summary-${tempId}`),
         dedupeKey
       };
+      uploadingCards.set(tempId, holder);
+      trackUpload(tempId);
+      showWaitingUploadCards();
+      scheduleUploadUi();
+      return holder;
     }
 
     async function renderPdfPreview(file) {
-      // Memory guard: skip heavy client-side arrayBuffer decoding for very large files (>40MB) or deep batch queues
+      // Memory guard: skip heavy client-side arrayBuffer decoding for very large files (>40MB)
       if (!file?.name?.toLowerCase().endsWith('.pdf') || (file.size || 0) > 40 * 1024 * 1024) {
-        return null;
-      }
-      if (typeof uploadingCards !== 'undefined' && uploadingCards.size > 4) {
         return null;
       }
       let pdf = null;
@@ -737,7 +882,6 @@
       const placeholder = createUploadingCard(tempId, filename);
       if (placeholder) {
         initTelegramCardPlaceholder(placeholder, message, percent);
-        uploadingCards.set(tempId, placeholder);
       }
     }
 
@@ -745,6 +889,7 @@
       if (!filename) return;
       const tempId = telegramDlCards.get(filename);
       if (tempId) {
+        settleUpload(tempId, 'existing');
         const holder = uploadingCards.get(tempId);
         if (holder) {
           if (holder.badge) {
@@ -807,6 +952,7 @@
       if (task.status === 'success') {
         const alreadyHandled = Boolean(holder.outcomeHandled);
         holder.outcomeHandled = true;
+        settleUpload(tempId, 'added');
         if (holder.card) {
           holder.card.classList.add('is-upload-complete');
         }
@@ -830,6 +976,9 @@
         }
 
         if (!alreadyHandled) {
+          if (!holder.card?.isConnected) {
+            removeUploadingCard(tempId, false, true); // finished before its turn to be shown
+          }
           if (holder.cleanupTimer) clearTimeout(holder.cleanupTimer);
           holder.cleanupTimer = setTimeout(() => {
             holder.cleanupTimer = null;
@@ -841,18 +990,21 @@
           setTimeout(() => {
             if (!completedTasks.has(taskId)) {
               completedTasks.add(taskId);
-              if (typeof loadBooksFromAPI === 'function') {
-                void loadBooksFromAPI(1, false);
-              }
+              debouncedLoadBooksWs();
             }
           }, 140);
         }
       } else if (task.status === 'error') {
+        settleUpload(tempId, 'failed', task.filename || holder.filename, task.log_message || '');
+        if (!holder.card.isConnected) {
+          removeUploadingCard(tempId, false, true);
+          return;
+        }
         holder.card.classList.remove('uploading');
         holder.card.classList.add('is-upload-error');
         if (holder.label) holder.label.textContent = task.log_message || 'İşlem başarısız oldu';
         if (holder.cleanupTimer) clearTimeout(holder.cleanupTimer);
-        holder.cleanupTimer = setTimeout(() => removeUploadingCard(tempId, false), 8000);
+        holder.cleanupTimer = setTimeout(() => removeUploadingCard(tempId, false), isBulkUpload() ? 3200 : 8000);
       }
     }
 
@@ -861,7 +1013,7 @@
       _setCardInkProgress(holder, pct);
       if (holder.label) holder.label.textContent = task.log_message || 'İşleniyor...';
       if (holder.badge && pct > 10 && !holder.card?.classList.contains('is-upload-complete')) {
-        if (pct >= 85) holder.badge.textContent = 'Kataloglanıyor';
+        if (pct >= 70) holder.badge.textContent = 'Kataloglanıyor';
         else if (pct >= 50) holder.badge.textContent = 'AI Analizi';
         else holder.badge.textContent = 'Metin Okunuyor';
       }
@@ -874,7 +1026,7 @@
 
     function adoptTelegramTaskCard(taskId, filename) {
       const tempId = telegramDlCards.get(filename);
-      taskToTemp.set(taskId, tempId);
+      bindUploadTask(taskId, tempId);
       const holder = uploadingCards.get(tempId);
       if (holder) {
         if (holder.badge) {
@@ -891,8 +1043,8 @@
       if (!grid) return;
       updateLibraryZoneVisibility(true);
       const tempId = `bg-task-${taskId}`;
-      taskToTemp.set(taskId, tempId);
       const placeholder = createUploadingCard(tempId, task.filename || 'Yeni Kitap', taskId);
+      bindUploadTask(taskId, tempId);
       if (placeholder?.badge) {
         const isTg = task.logs?.some(l => l.message?.includes('Telegram')) ||
                      task.log_message?.includes('Telegram');
@@ -902,12 +1054,12 @@
           placeholder.badge.style.color = 'var(--on-accent)';
         }
       }
-      uploadingCards.set(tempId, placeholder);
     }
 
     function ensureTaskCardExists(taskId, task) {
       if (!task || task.status === 'success' || task.status === 'error') return;
       if (taskToTemp.has(taskId)) return;
+      if (String(taskId).startsWith('ocr-')) return; // reads a book already on the shelf
 
       // If the book is already present and completed in the library, don't spawn a ghost card
       if (Array.isArray(window.allBooks) && task.filename) {
@@ -948,7 +1100,7 @@
       }
 
       if (matchedTempId) {
-        taskToTemp.set(taskId, matchedTempId);
+        bindUploadTask(taskId, matchedTempId);
       } else {
         createNewTaskCard(taskId, task);
       }
@@ -972,6 +1124,8 @@
 
     function removeUploadingCard(tempId, keep = false, immediate = false) {
       const holder = uploadingCards.get(tempId);
+      // Only renderGrid removes at once, when the finished book itself is on the shelf
+      settleUpload(tempId, immediate ? 'added' : 'dropped');
       if (holder?.cleanupTimer) {
         clearTimeout(holder.cleanupTimer);
         holder.cleanupTimer = null;
@@ -998,9 +1152,8 @@
       for (const [fn, tmp] of telegramDlCards.entries()) {
         if (tmp === tempId) telegramDlCards.delete(fn);
       }
-      const hasRemaining = Boolean((window.allBooks && window.allBooks.length > 0) || uploadingCards.size > 0);
-      updateLibraryZoneVisibility(hasRemaining);
-      if (typeof window.syncUploadEmptyState === 'function') window.syncUploadEmptyState();
+      showWaitingUploadCards();
+      scheduleUploadUi();
     }
 
     async function deleteBook(hash) {
@@ -1134,7 +1287,7 @@
           if (res.ok) {
             showToast(`Koleksiyon başarıyla içe aktarıldı! (${result.added_books} kitap eşleşti)`, 'success');
             if (typeof loadCollectionsFromAPI === 'function') await loadCollectionsFromAPI();
-            if (typeof loadBooksFromAPI === 'function') await loadBooksFromAPI(1, false);
+            if (typeof loadBooksFromAPI === 'function') await loadBooksFromAPI();
             if (colTargetHash && typeof openColModal === 'function') openColModal(colTargetHash);
           } else {
             showToast('Hata: ' + result.detail, 'error');
@@ -1189,7 +1342,7 @@
         const result = await response.json();
         const count = result.enqueued_count || 0;
 
-        await loadBooksFromAPI(1, false);
+        await loadBooksFromAPI();
 
         if (count > 0) {
           // Etkinlik merkezini düzenli köken animasyonuyla aç
@@ -1333,9 +1486,23 @@
       return data || {};
     }
 
+    // The server no longer knows these tasks (it restarted, or they ended long ago)
+    function dropForgottenUploadCards(askedAt) {
+      let dropped = false;
+      for (const [taskId, tempId] of Array.from(taskToTemp.entries())) {
+        const holder = uploadingCards.get(tempId);
+        if (!holder || lastActiveTasks[taskId] || lastArchivedTasks[taskId]) continue;
+        if (!(holder.boundAt < askedAt)) continue;
+        removeUploadingCard(tempId, false);
+        dropped = true;
+      }
+      if (dropped) debouncedLoadBooksWs();
+    }
+
     async function fetchTasksFromAPI() {
       const icon = document.getElementById('ops-refresh-icon');
       if (icon) icon.classList.add('fa-spin');
+      const askedAt = Date.now();
       try {
         const res = await apiFetch('/api/tasks');
         if (!res?.ok) return;
@@ -1348,6 +1515,7 @@
         if (typeof updateUploadCards === 'function') {
           updateUploadCards({ ...lastActiveTasks, ...lastArchivedTasks });
         }
+        dropForgottenUploadCards(askedAt);
       } catch (e) {
         console.warn('fetchTasksFromAPI hatası:', e);
       } finally {

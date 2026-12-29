@@ -16,6 +16,7 @@
     let _ttsRate = 1.0;
     let _ttsLastRenderedWordIdx = -2;
     let _ttsLastRenderedPage = -1;
+    let _ttsFailureStreak = 0;
 
     try {
       _ttsVoice = localStorage.getItem('kutuphane_tts_voice') || 'tr-TR-EmelNeural';
@@ -34,29 +35,113 @@
       return parts.map(s => s.trim()).filter(s => s.length >= 2);
     }
 
-    function _extractReadablePageText(pageNum) {
-      if (isDocReaderMode && Array.isArray(docReaderPages) && docReaderPages[pageNum - 1]) {
-        const pg = docReaderPages[pageNum - 1];
-        const blocks = Array.isArray(pg.blocks) ? pg.blocks : [];
-        return blocks.map(b => b.text || '').filter(Boolean).join('. ');
-      }
-      const wrapper = document.getElementById(`pdf-page-wrapper-${pageNum}`);
-      if (wrapper) {
-        const docBody = wrapper.querySelector('.doc-sheet-body');
-        if (docBody) return docBody.innerText.trim();
-        const tl = wrapper.querySelector('.textLayer');
-        if (tl) {
-          const spans = tl.querySelectorAll('span');
-          if (spans.length > 0) {
-            return Array.from(spans).map(sp => sp.textContent || '').join(' ').replace(/\s+/g, ' ').trim();
-          }
-          return tl.innerText.trim();
+    // Page text is read from the PDF itself, line by line. Reading it from the rendered text layer
+    // loses the line breaks (so "Çocuk-" + "luğunu" can't be rejoined) and only works for pages on screen.
+    const TTS_MARGIN_RATIO = 0.09;
+    const TTS_LOOKAHEAD_SENTENCES = 3;
+    const TTS_MAX_EMPTY_PAGES = 25;
+    const _ttsPageLinesCache = new Map();
+    const _ttsPageSentencesCache = new Map();
+
+    function _resetTtsPageCaches() {
+      _ttsPageLinesCache.clear();
+      _ttsPageSentencesCache.clear();
+    }
+
+    function _groupTextItemsIntoLines(items, pageBottom, pageHeight) {
+      const lines = [];
+      let cur = null;
+      const push = () => {
+        if (cur && cur.text.trim()) {
+          const fromTop = pageHeight > 0 ? 1 - (cur.y - pageBottom) / pageHeight : 0.5;
+          lines.push({
+            text: cur.text.replace(/\s+/g, ' ').trim(),
+            inMargin: fromTop < TTS_MARGIN_RATIO || fromTop > 1 - TTS_MARGIN_RATIO
+          });
         }
+        cur = null;
+      };
+      for (const it of items) {
+        if (typeof it?.str !== 'string') continue;
+        const y = Array.isArray(it.transform) ? it.transform[5] : 0;
+        const h = Math.max(4, it.height || (Array.isArray(it.transform) ? Math.abs(it.transform[3]) : 0) || 10);
+        if (cur && it.str.trim() && Math.abs(y - cur.y) > h * 0.6) push();
+        if (!cur) {
+          if (!it.str.trim()) continue;
+          cur = { text: '', y };
+        }
+        cur.text += it.str;
+        if (it.hasEOL) push();
       }
-      if (pdfSearchTextCache && pdfSearchTextCache[pageNum]) {
-        return String(pdfSearchTextCache[pageNum]).trim();
+      push();
+      return lines;
+    }
+
+    function _getPdfPageLines(pageNum) {
+      if (!pdfDoc || pageNum < 1 || pageNum > pdfPageCount) return Promise.resolve([]);
+      if (_ttsPageLinesCache.has(pageNum)) return _ttsPageLinesCache.get(pageNum);
+      const p = pdfDoc.getPage(pageNum)
+        .then(async page => {
+          const content = await page.getTextContent();
+          const view = page.view || [0, 0, 0, 0];
+          return _groupTextItemsIntoLines(content?.items || [], view[1], view[3] - view[1]);
+        })
+        .catch(() => {
+          _ttsPageLinesCache.delete(pageNum);
+          return [];
+        });
+      _ttsPageLinesCache.set(pageNum, p);
+      if (_ttsPageLinesCache.size > 30) {
+        _ttsPageLinesCache.delete(_ttsPageLinesCache.keys().next().value);
       }
-      return '';
+      return p;
+    }
+
+    function _runningLineKey(text) {
+      return text.toLocaleLowerCase('tr').replace(/\d+/g, '#').replace(/[^\p{L}#]+/gu, ' ').trim();
+    }
+
+    // Drops page numbers and headers/footers that repeat on neighbouring pages (left/right pages may differ).
+    async function _dropRunningHeaders(lines, pageNum) {
+      if (!lines.some(l => l.inMargin)) return lines;
+      const neighbours = await Promise.all(
+        [pageNum - 2, pageNum - 1, pageNum + 1, pageNum + 2].map(_getPdfPageLines)
+      );
+      const repeated = new Set();
+      neighbours.flat().forEach(l => { if (l.inMargin) repeated.add(_runningLineKey(l.text)); });
+      return lines.filter(l => {
+        if (!l.inMargin) return true;
+        if (/^[\s\-–—|.·]*(\d{1,4}|[ivxlcdm]{1,7})[\s\-–—|.·]*$/i.test(l.text)) return false;
+        return !repeated.has(_runningLineKey(l.text));
+      });
+    }
+
+    async function _fetchOcrPageText(pageNum) {
+      const hash = activeWorkspaceBook?.hash;
+      if (!hash) return '';
+      try {
+        const res = await apiFetch(`/api/books/${encodeURIComponent(hash)}/ocr-page/${pageNum}`);
+        const data = res?.ok ? await res.json() : null;
+        return data?.available ? String(data.full_text || '').trim() : '';
+      } catch (_e) {
+        return '';
+      }
+    }
+
+    async function _extractReadablePageText(pageNum) {
+      if (isDocReaderMode) {
+        const blocks = docReaderPages?.[pageNum - 1]?.blocks;
+        return (Array.isArray(blocks) ? blocks : []).map(b => b.text || '').filter(Boolean).join('. ');
+      }
+      if (!pdfDoc) return '';
+      const allLines = await _getPdfPageLines(pageNum);
+      const nativeChars = allLines.reduce((n, l) => n + l.text.length, 0);
+      // Same threshold as the text layer: below this the page is a scan and only OCR has its words.
+      if (nativeChars < 15) {
+        return (await _fetchOcrPageText(pageNum)) || allLines.filter(l => !l.inMargin).map(l => l.text).join('\n');
+      }
+      const lines = await _dropRunningHeaders(allLines, pageNum);
+      return lines.map(l => l.text).join('\n');
     }
 
     function _clearAllTtsKaraokeLayers() {
@@ -232,7 +317,12 @@
         })
       })
         .then(r => (r && r.ok) ? r.json() : { available: false })
-        .catch(() => ({ available: false }));
+        .catch(() => ({ available: false }))
+        .then(data => {
+          // Never remember a failure: one network hiccup must not mute this sentence for good.
+          if (!data?.available && _ttsAudioCache.get(key) === p) _ttsAudioCache.delete(key);
+          return data;
+        });
 
       _ttsAudioCache.set(key, p);
       if (_ttsAudioCache.size > 40) {
@@ -242,12 +332,15 @@
       return p;
     }
 
-    async function _loadSentencesForPage(pageNum, explicitText = '') {
-      let rawText = explicitText || _extractReadablePageText(pageNum);
-      if (!rawText && pdfDoc && pageNum >= 1 && pageNum <= pdfPageCount) {
-        await renderPdfPageVirtual(pageNum);
-        rawText = _extractReadablePageText(pageNum);
-      }
+    async function _fetchSentenceWithRetry(sentenceText, mySession) {
+      const first = await _fetchSynthesizedSentence(sentenceText);
+      if (first?.available || _ttsFailureStreak > 0) return first;
+      await new Promise(resolve => setTimeout(resolve, 350));
+      if (!isSpeaking || mySession !== _ttsSessionId) return first;
+      return _fetchSynthesizedSentence(sentenceText);
+    }
+
+    async function _splitIntoSentences(rawText) {
       if (!rawText) return [];
       try {
         const res = await apiFetch('/api/tts/split-sentences', {
@@ -263,6 +356,42 @@
         }
       } catch (_e) {}
       return _localSplitSentencesFallback(rawText);
+    }
+
+    function _loadSentencesForPage(pageNum) {
+      if (_ttsPageSentencesCache.has(pageNum)) return _ttsPageSentencesCache.get(pageNum);
+      const p = _extractReadablePageText(pageNum).then(_splitIntoSentences).catch(() => {
+        _ttsPageSentencesCache.delete(pageNum);
+        return [];
+      });
+      _ttsPageSentencesCache.set(pageNum, p);
+      if (_ttsPageSentencesCache.size > 40) {
+        _ttsPageSentencesCache.delete(_ttsPageSentencesCache.keys().next().value);
+      }
+      return p;
+    }
+
+    // First page after `pageNum` that has something to read; blank and picture-only pages are skipped.
+    async function _findNextReadablePage(pageNum, mySession) {
+      const last = Math.min(pdfPageCount, pageNum + TTS_MAX_EMPTY_PAGES);
+      for (let p = pageNum + 1; p <= last; p++) {
+        const sentences = await _loadSentencesForPage(p);
+        if (!isSpeaking || mySession !== _ttsSessionId) return null;
+        if (sentences.length > 0) return { page: p, sentences };
+      }
+      return null;
+    }
+
+    // Keeps the next few sentences synthesized, across the page boundary, so neither a sentence
+    // nor a page change has to wait for the voice service.
+    async function _prefetchUpcoming(mySession) {
+      const upcoming = _ttsSentences.slice(_ttsSentenceIdx + 1, _ttsSentenceIdx + 1 + TTS_LOOKAHEAD_SENTENCES);
+      upcoming.forEach(st => { void _fetchSynthesizedSentence(st); });
+      const missing = TTS_LOOKAHEAD_SENTENCES - upcoming.length;
+      if (missing <= 0) return;
+      const next = await _findNextReadablePage(_ttsActivePage, mySession);
+      if (!next || !isSpeaking || mySession !== _ttsSessionId) return;
+      next.sentences.slice(0, missing).forEach(st => { void _fetchSynthesizedSentence(st); });
     }
 
     function _playBrowserSpeechFallback(sentenceText, mySession) {
@@ -306,18 +435,18 @@
       if (capEl) capEl.textContent = sentence;
       _highlightSentenceOnPageDom(_ttsActivePage, sentence);
 
-      // Lookahead pre-fetch next sentence (zero gap!)
-      if (_ttsSentenceIdx + 1 < _ttsSentences.length) {
-        void _fetchSynthesizedSentence(_ttsSentences[_ttsSentenceIdx + 1]);
-      }
+      const currentReady = _fetchSentenceWithRetry(sentence, mySession);
+      void _prefetchUpcoming(mySession);
 
-      const synthData = await _fetchSynthesizedSentence(sentence);
+      const synthData = await currentReady;
       if (!isSpeaking || mySession !== _ttsSessionId) return;
 
       if (!synthData?.available || !synthData.audio_url) {
+        _ttsFailureStreak++;
         _playBrowserSpeechFallback(sentence, mySession);
         return;
       }
+      _ttsFailureStreak = 0;
 
       const badge = document.getElementById('tts-engine-badge');
       if (badge) badge.textContent = _ttsVoice.includes('Ahmet') ? 'Ahmet · Stüdyo' : (_ttsVoice.includes('Emel') ? 'Emel · Stüdyo' : 'Aria · Studio');
@@ -339,13 +468,14 @@
       };
 
       _ttsAudioEl.src = synthData.audio_url;
+      if (_ttsIsPaused) return; // paused while the voice was being prepared; resume plays this source
       try {
         await _ttsAudioEl.play();
         if (mySession === _ttsSessionId && !_ttsIsPaused) {
           _startKaraokeRafLoop(mySession);
         }
       } catch (_playErr) {
-        if (mySession === _ttsSessionId) {
+        if (mySession === _ttsSessionId && !_ttsIsPaused) {
           _playBrowserSpeechFallback(sentence, mySession);
         }
       }
@@ -358,22 +488,26 @@
         await _playCurrentSentence(mySession);
         return;
       }
-      // Auto-advance to next page for continuous hands-free book listening!
-      if (_ttsActivePage < pdfPageCount) {
-        const nextPage = _ttsActivePage + 1;
-        _ttsActivePage = nextPage;
-        scrollToPage(nextPage);
-        const nextSentences = await _loadSentencesForPage(nextPage);
-        if (!isSpeaking || mySession !== _ttsSessionId) return;
-        if (nextSentences.length > 0) {
-          _ttsSentences = nextSentences;
-          _ttsSentenceIdx = 0;
-          await _playCurrentSentence(mySession);
-          return;
+      // Auto-advance to the next page that has text, for continuous hands-free listening
+      const next = await _findNextReadablePage(_ttsActivePage, mySession);
+      if (!isSpeaking || mySession !== _ttsSessionId) return;
+      if (next) {
+        _ttsActivePage = next.page;
+        _ttsSentences = next.sentences;
+        _ttsSentenceIdx = 0;
+        scrollToPage(next.page);
+        await _playCurrentSentence(mySession);
+        return;
+      }
+      const stoppedEarly = _ttsActivePage + TTS_MAX_EMPTY_PAGES < pdfPageCount;
+      stopNeuralTTS();
+      if (typeof showToast === 'function') {
+        if (stoppedEarly) {
+          showToast('Sonraki sayfalarda seslendirilecek metin bulunamadı.', 'info', 3200);
+        } else {
+          showToast('Kitabın seslendirmesi tamamlandı.', 'success', 2200);
         }
       }
-      stopNeuralTTS();
-      if (typeof showToast === 'function') showToast('Sayfa seslendirmesi tamamlandı.', 'success', 2200);
     }
 
     function stopNeuralTTS() {
@@ -396,6 +530,8 @@
       }
       _ttsSentences = [];
       _ttsCurrentWords = [];
+      _ttsFailureStreak = 0;
+      _resetTtsPageCaches();
       _clearAllTtsKaraokeLayers();
       _syncTtsButtonsUI();
     }
@@ -418,7 +554,9 @@
       const capEl = document.getElementById('tts-live-caption');
       if (capEl) capEl.textContent = 'Doğal Türkçe ses hazırlanıyor...';
 
-      const sentences = await _loadSentencesForPage(_ttsActivePage, selectedText);
+      const sentences = selectedText
+        ? await _splitIntoSentences(selectedText)
+        : await _loadSentencesForPage(_ttsActivePage);
       if (mySession !== _ttsSessionId || !isSpeaking) return;
 
       if (!sentences || sentences.length === 0) {

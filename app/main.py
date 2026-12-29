@@ -113,7 +113,23 @@ async def _init_lifespan_resources(app: FastAPI) -> asyncio.Task:
     if not hasattr(app.state, "background_tasks"):
         app.state.background_tasks = set()
 
+    from app.upload_spool import restore_pending_jobs
+
+    try:
+        await restore_pending_jobs(task_queue)
+    except Exception as restore_err:
+        log_event("upload", "ERROR", f"Bekleyen yüklemeler geri alınamadı: {restore_err}")
+
     worker_task = asyncio.create_task(task_queue.worker_loop())
+
+    from app.task_queue import schedule_outdated_reindex
+
+    try:
+        outdated = await schedule_outdated_reindex()
+        if outdated:
+            log_event("database", "INFO", f"{outdated} EPUB/TXT kitap yeniden indeksleniyor.")
+    except Exception as reindex_err:
+        log_event("database", "WARNING", f"Yeniden indeksleme başlatılamadı: {reindex_err}")
 
     # Check and log security status for external network access
     active_pwd = _get_access_password()
@@ -280,6 +296,20 @@ class SecurityHeadersASGIMiddleware:
                     raw_headers.append((b"x-frame-options", b"SAMEORIGIN"))
                 if b"referrer-policy" not in existing:
                     raw_headers.append((b"referrer-policy", b"strict-origin-when-cross-origin"))
+                if b"content-security-policy" not in existing:
+                    # Inline handlers/styles are currently used by the framework-free UI.
+                    # Keep the policy restrictive everywhere else and remove unsafe-inline
+                    # when that UI is migrated to addEventListener/external styles.
+                    raw_headers.append(
+                        (
+                            b"content-security-policy",
+                            b"default-src 'self'; base-uri 'self'; object-src 'none'; "
+                            b"frame-ancestors 'self'; form-action 'self'; "
+                            b"script-src 'self' 'unsafe-inline'; style-src 'self' 'unsafe-inline'; "
+                            b"img-src 'self' data: blob:; font-src 'self' data:; "
+                            b"connect-src 'self'; media-src 'self' blob:; worker-src 'self' blob:",
+                        )
+                    )
                 if message.get("status") == 200 and b"cache-control" not in existing:
                     if path.startswith("/static/"):
                         cc = (
@@ -417,7 +447,7 @@ async def redeem_handoff(request: Request, token: str) -> Response:
     """Redeem a valid handoff token, issue session credentials, and redirect to book workspace."""
     import secrets
 
-    from app.auth import AUTH_STATE, _auth_lock, _cleanup_expired_tokens
+    from app.auth import _TOKEN_TTL, AUTH_STATE, _auth_lock, _cleanup_expired_tokens
     from app.constants import AUTH_COOKIE_NAME, COOKIE_SECURE
     from app.services.handoff_service import consume_handoff_token
 
@@ -429,7 +459,7 @@ async def redeem_handoff(request: Request, token: str) -> Response:
     auth_token = secrets.token_hex(32)
     _cleanup_expired_tokens()
     with _auth_lock:
-        AUTH_STATE["valid_tokens"][auth_token] = time.time() + (60 * 60 * 24 * 30)
+        AUTH_STATE["valid_tokens"][auth_token] = time.time() + _TOKEN_TTL
 
     target_url = f"/?open_book={data['file_hash']}&page={data['page_number']}"
     resp = RedirectResponse(url=target_url, status_code=302)
@@ -440,7 +470,7 @@ async def redeem_handoff(request: Request, token: str) -> Response:
         samesite="lax",
         secure=COOKIE_SECURE,
         path="/",
-        max_age=60 * 60 * 24 * 30,
+        max_age=_TOKEN_TTL,
     )
     return resp
 

@@ -181,7 +181,7 @@ class TestInstantLANHandoff:
     """Tests for [6.4] QR Code Instant LAN Handoff."""
 
     def test_handoff_token_lifecycle(self):
-        """Token must be valid for 30-day passkey continuity across multiple mobile sessions."""
+        """Token must be short-lived and can only mint one mobile session."""
         token = create_handoff_token("book_hash_xyz", page_number=45)
         assert len(token) > 10
 
@@ -191,11 +191,9 @@ class TestInstantLANHandoff:
         assert consumed["file_hash"] == "book_hash_xyz"
         assert consumed["page_number"] == 45
 
-        # 30-day Passkey continuity guarantee: subsequent consumptions also succeed
+        # A captured QR code cannot be redeemed a second time.
         second = consume_handoff_token(token)
-        assert second is not None
-        assert second["file_hash"] == "book_hash_xyz"
-        assert second["page_number"] == 45
+        assert second is None
 
     def test_mini_qr_svg_generation(self):
         """Pure-Python MiniQR must output valid SVG with rect tags."""

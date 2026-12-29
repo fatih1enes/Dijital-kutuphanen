@@ -221,10 +221,10 @@
 
       void renderPdfPageVirtual(pdfPageNum);
 
+      const mySession = workspaceSessionToken;
       requestAnimationFrame(() => {
-        if (pdfPageNum > 1) {
-          scrollToPage(pdfPageNum, { instant: true });
-        }
+        if (mySession !== workspaceSessionToken) return;
+        restoreReadingPosition();
         checkVisiblePagesAndRender();
       });
     }
@@ -333,24 +333,80 @@
         return `<figure class="doc-figure"><img class="doc-embedded-img" src="${assetUrl}" alt="${altStr}" loading="lazy">${captionHtml}</figure>`;
       }
 
-      const text = esc(blk?.text || '');
-      if (!text) return '';
-
-      let fnRefsHtml = '';
-      if (Array.isArray(blk?.footnotes) && blk.footnotes.length > 0) {
-        fnRefsHtml = ' ' + blk.footnotes.map(fn => {
-          const lbl = esc(fn.label || '*');
-          return `<button type="button" class="epub-footnote-ref" data-fn-id="${esc(fn.id || '')}" data-fn-label="${lbl}" data-fn-body="${encData(fn.content || '')}" title="Dipnot ${lbl}">[${lbl}]</button>`;
-        }).join(' ');
+      if (tag === 'hr') return '<hr class="doc-break">';
+      if (tag === 'table' && Array.isArray(blk.rows)) {
+        const rowsHtml = blk.rows.map(row => `<tr>${row.map(cell => {
+          const cellTag = cell.head ? 'th' : 'td';
+          const span = (name) => (Number(cell[name]) > 1 ? ` ${name}="${Number(cell[name])}"` : '');
+          return `<${cellTag}${span('colspan')}${span('rowspan')}>${renderDocInlineHtml(cell)}</${cellTag}>`;
+        }).join('')}</tr>`).join('');
+        return `<div class="doc-table-wrap"><table class="doc-table">${rowsHtml}</table></div>`;
       }
 
-      if (tag === 'h1') return `<h1 class="doc-heading-1">${text}${fnRefsHtml}</h1>`;
-      if (tag === 'h2') return `<h2 class="doc-heading-1">${text}${fnRefsHtml}</h2>`;
-      if (tag === 'h3' || tag === 'h4') return `<h3 class="doc-heading-2">${text}${fnRefsHtml}</h3>`;
-      if (tag === 'blockquote') return `<blockquote class="doc-quote">${text}${fnRefsHtml}</blockquote>`;
-      if (tag === 'pre') return `<pre class="doc-pre">${text}</pre>`;
-      if (tag === 'li') return `<p class="doc-list-item">• ${text}${fnRefsHtml}</p>`;
-      return `<p class="doc-para">${text}${fnRefsHtml}</p>`;
+      const inner = renderDocInlineHtml(blk);
+      if (!inner) return '';
+      const centered = blk.align === 'center' ? ' doc-centered' : '';
+
+      if (tag === 'h1') return `<h1 class="doc-heading-1${centered}">${inner}</h1>`;
+      if (tag === 'h2') return `<h2 class="doc-heading-1${centered}">${inner}</h2>`;
+      if (tag === 'h3' || tag === 'h4') return `<h3 class="doc-heading-2${centered}">${inner}</h3>`;
+      if (tag === 'blockquote') return `<blockquote class="doc-quote${centered}">${inner}</blockquote>`;
+      if (tag === 'pre') return `<pre class="doc-pre">${esc(blk.text || '')}</pre>`;
+      if (tag === 'li') {
+        const level = Math.min(6, Math.max(1, Number(blk.level) || 1));
+        // The bullet is drawn by CSS, so it is not part of the searchable or copied text
+        return `<p class="doc-list-item" style="--doc-list-level:${level}" data-marker="${esc(blk.marker ?? '•')}">${inner}</p>`;
+      }
+      if (tag === 'dt') return `<p class="doc-term">${inner}</p>`;
+      if (tag === 'dd') return `<p class="doc-definition">${inner}</p>`;
+      if (tag === 'caption') return `<p class="doc-figcaption">${inner}</p>`;
+      return `<p class="doc-para${centered}">${inner}</p>`;
+    }
+
+    const DOC_MARK_TAGS = { b: 'strong', i: 'em', u: 'u', s: 's', sup: 'sup', sub: 'sub', code: 'code' };
+
+    // Text of a block or table cell with its formatting. Every piece is escaped here; the server
+    // sends only plain text, known mark names, http(s) addresses and page numbers.
+    function renderDocInlineHtml(holder) {
+      const footnotes = Array.isArray(holder?.footnotes) ? holder.footnotes : [];
+      const footnoteHtml = (fn) => {
+        const lbl = esc(fn.label || '*');
+        return `<button type="button" class="epub-footnote-ref" data-fn-id="${esc(fn.id || '')}" data-fn-label="${lbl}" data-fn-body="${encData(fn.content || '')}" title="Dipnot ${lbl}">[${lbl}]</button>`;
+      };
+      const withBreaks = (text) => esc(text).replaceAll('\n', '\n<br>');
+      if (!Array.isArray(holder?.runs)) {
+        const text = holder?.text ? (docReaderFormat === 'epub' ? withBreaks(holder.text) : esc(holder.text)) : '';
+        return text + footnotes.map(footnoteHtml).join('');
+      }
+      return holder.runs.map(run => {
+        if (Number.isInteger(run.fn)) return footnotes[run.fn] ? footnoteHtml(footnotes[run.fn]) : '';
+        let html = withBreaks(run.t || '');
+        for (const mark of (run.m || [])) {
+          const markTag = DOC_MARK_TAGS[mark];
+          if (markTag) html = `<${markTag}>${html}</${markTag}>`;
+        }
+        if (Number.isInteger(run.page)) {
+          return `<a class="doc-link" href="#" data-doc-page="${run.page}" title="Sayfa ${run.page}">${html}</a>`;
+        }
+        if (/^https?:\/\//i.test(run.href || '')) {
+          return `<a class="doc-link" href="${esc(run.href)}" target="_blank" rel="noopener noreferrer" title="${esc(run.href)}">${html}</a>`;
+        }
+        return html;
+      }).join('');
+    }
+
+    document.addEventListener('click', (e) => {
+      const link = e.target?.closest?.('a[data-doc-page]');
+      if (!link) return;
+      e.preventDefault();
+      jumpToPdfPage(Number(link.dataset.docPage));
+    });
+
+    // The chapter title is shown above the page only when the page does not already begin with it
+    function getDocPageKicker(pg) {
+      const title = String(pg?.title || '').trim();
+      const firstText = String(pg?.blocks?.[0]?.text || '').trim();
+      return title && title !== firstText ? title : '';
     }
 
     function setupStructuredDocReader(data, book, container, mySession) {
@@ -401,11 +457,8 @@
           textLayer.id = `textLayer-${p}`;
 
           const blocks = Array.isArray(pg.blocks) ? pg.blocks : [];
-          const firstBlkText = (blocks[0]?.text || '').trim();
-          const showPageTitle = pg.title && pg.title.trim() && pg.title.trim() !== firstBlkText;
-          const headerHtml = showPageTitle
-            ? `<div class="doc-sheet-kicker">${esc(pg.title)}</div>`
-            : '';
+          const kicker = getDocPageKicker(pg);
+          const headerHtml = kicker ? `<div class="doc-sheet-kicker">${esc(kicker)}</div>` : '';
           const bodyHtml = blocks.map(renderDocBlockHtml).join('');
 
           textLayer.innerHTML = `
@@ -442,10 +495,9 @@
           drawPageHighlightsAndNotes(Number(pStr));
         });
 
+        const session = workspaceSessionToken;
         requestAnimationFrame(() => {
-          if (pdfPageNum > 1) {
-            scrollToPage(pdfPageNum, { instant: true });
-          }
+          if (session === workspaceSessionToken) restoreReadingPosition();
         });
       }
 
@@ -484,7 +536,11 @@
       const initIsStructured = initLowerFile.endsWith('.epub') || initLowerFile.endsWith('.txt');
       docReaderFormat = initIsStructured ? (initLowerFile.endsWith('.epub') ? 'epub' : 'txt') : 'pdf';
       syncReaderFormatControls(initIsStructured);
-      pdfPageNum = (initialPage && initialPage > 0) ? initialPage : Math.max(1, book.okunulan_sayfa || 1);
+      const resume = resolveResumePosition(book, initialPage);
+      pdfPageNum = resume.page;
+      pdfRestoreRatio = resume.ratio;
+      readingPositionReady = false;
+      releasePdfNavTarget();
       pdfPageCount = 0;
       pdfScale = isMobile ? 1.0 : 1.2;
       pdfIsRendering = false;
@@ -508,12 +564,16 @@
       void loadBookBookmarks(book.hash, mySession);
       applyDocTypographyPrefs();
       pdfSearchTextCache = {};
+      pdfOcrTexts = {};
+      pdfOcrIndexLabel = '';
       pdfHighlights = {};
       pdfNotes = {};
       pdfSelectedText = "";
       pdfSelectionRanges = [];
       pdfActiveHighlightIdForNote = null;
       pdfRenderedPages = {};
+      pdfRenderClaims = {};
+      pdfWantedPages = [];
       Object.values(pdfRenderTasks).forEach(task => {
         try { task.cancel(); } catch (_) {}
       });
@@ -714,12 +774,17 @@
     // Free resources and bindings on close
     function cleanupCustomPdfViewer() {
       ++pdfRenderGeneration;
+      flushReadingProgress();
+      readingPositionReady = false;
+      releasePdfNavTarget();
       if (typeof flushReadingHeartbeat === 'function') {
         void flushReadingHeartbeat();
       }
-      if (typeof stopNeuralTTS === 'function' && isSpeaking) {
+      if (typeof stopNeuralTTS === 'function') {
         stopNeuralTTS();
       }
+      pdfWantedPages = [];
+      pdfRenderClaims = {};
       Object.values(pdfRenderTasks).forEach(task => {
         try { task.cancel(); } catch (_) {}
       });
@@ -745,13 +810,11 @@
       const thumbsListEl = document.getElementById('pdf-thumbs-list');
       if (thumbsListEl) thumbsListEl.dataset.builtForHash = '';
       pdfSearchTextCache = {};
+      pdfOcrTexts = {};
+      pdfOcrIndexLabel = '';
       if (pdfSearchDebounceTimer) {
         clearTimeout(pdfSearchDebounceTimer);
         pdfSearchDebounceTimer = null;
-      }
-      if (saveProgressDebounceTimer) {
-        clearTimeout(saveProgressDebounceTimer);
-        saveProgressDebounceTimer = null;
       }
       if (zoomWillChangeTimer) {
         clearTimeout(zoomWillChangeTimer);
@@ -835,6 +898,7 @@
         try { pdfRenderTasks[pNum].cancel(); } catch (_) {}
         delete pdfRenderTasks[pNum];
       }
+      delete pdfRenderClaims[pNum];
       const canvas = document.getElementById(`pdf-render-canvas-${pNum}`);
       if (canvas) {
         canvas.width = 0;
@@ -875,29 +939,159 @@
       const targetTotal = pdfPageCount > 0 ? pdfPageCount : (activeWorkspaceBook.sayfa_sayisi || 0);
       syncBookProgressMemoryAndCard(targetHash, targetPage, targetTotal);
 
+      pendingProgress = { hash: targetHash, page: targetPage, total: targetTotal };
       if (saveProgressDebounceTimer) {
         clearTimeout(saveProgressDebounceTimer);
       }
-      saveProgressDebounceTimer = setTimeout(() => {
-        const payload = { page: targetPage };
-        if (targetTotal > 0) payload.total_pages = targetTotal;
-        const progUrl = `/api/books/${targetHash}/progress`;
-        if (!navigator.onLine && window.OfflineVault) {
-          void window.OfflineVault.enqueueOfflineMutation(progUrl, 'PATCH', payload);
-          return;
-        }
-        apiFetch(progUrl, {
-          method: 'PATCH',
-          headers: { 'Content-Type': 'application/json' },
-          body: JSON.stringify(payload)
-        }).catch(err => {
-          console.warn("Okuma ilerlemesi kaydedilemedi, çevrimdışı kuyruğa alındı:", err);
-          if (window.OfflineVault) {
-            void window.OfflineVault.enqueueOfflineMutation(progUrl, 'PATCH', payload);
-          }
-        });
-      }, 400);
+      saveProgressDebounceTimer = setTimeout(() => flushReadingProgress(), 400);
     }
+
+    // Sends the last page change now instead of waiting for the debounce. Called on close, on switching
+    // books and when the tab is hidden or unloaded (keepalive lets the request outlive the page).
+    function flushReadingProgress({ keepalive = false } = {}) {
+      if (saveProgressDebounceTimer) {
+        clearTimeout(saveProgressDebounceTimer);
+        saveProgressDebounceTimer = null;
+      }
+      storeReadingPosition();
+      const job = pendingProgress;
+      pendingProgress = null;
+      if (!job) return;
+
+      const payload = { page: job.page };
+      if (job.total > 0) payload.total_pages = job.total;
+      const progUrl = `/api/books/${job.hash}/progress`;
+      if (!navigator.onLine && window.OfflineVault) {
+        void window.OfflineVault.enqueueOfflineMutation(progUrl, 'PATCH', payload);
+        return;
+      }
+      apiFetch(progUrl, {
+        method: 'PATCH',
+        headers: { 'Content-Type': 'application/json' },
+        body: JSON.stringify(payload),
+        keepalive
+      }).then(res => {
+        if (res?.ok) markReadingPositionSynced(job.hash, job.page);
+      }).catch(err => {
+        console.warn("Okuma ilerlemesi kaydedilemedi, çevrimdışı kuyruğa alındı:", err);
+        if (window.OfflineVault) {
+          void window.OfflineVault.enqueueOfflineMutation(progUrl, 'PATCH', payload);
+        }
+      });
+    }
+
+    function readStoredPositions() {
+      try {
+        const map = JSON.parse(localStorage.getItem(READ_POSITIONS_KEY) || '{}');
+        return (map && typeof map === 'object' && !Array.isArray(map)) ? map : {};
+      } catch (_) {
+        return {};
+      }
+    }
+
+    function writeStoredPositions(map) {
+      const hashes = Object.keys(map);
+      if (hashes.length > MAX_READ_POSITIONS) {
+        hashes
+          .sort((x, y) => (map[x]?.ts || 0) - (map[y]?.ts || 0))
+          .slice(0, hashes.length - MAX_READ_POSITIONS)
+          .forEach(h => { delete map[h]; });
+      }
+      try { localStorage.setItem(READ_POSITIONS_KEY, JSON.stringify(map)); } catch (_) {}
+    }
+
+    function getPageRow(pageNum) {
+      const wrapper = document.getElementById(`pdf-page-wrapper-${pageNum}`);
+      return wrapper ? (wrapper.closest('.pdf-spread-row') || wrapper) : null;
+    }
+
+    function storeReadingPosition() {
+      if (readingPositionTimer) {
+        clearTimeout(readingPositionTimer);
+        readingPositionTimer = null;
+      }
+      const hash = activeWorkspaceBook?.hash;
+      const container = document.getElementById('pdf-canvas-container');
+      const row = getPageRow(pdfPageNum);
+      if (!readingPositionReady || !hash || !container || !row || row.offsetHeight <= 0) return;
+      const map = readStoredPositions();
+      map[hash] = {
+        page: pdfPageNum,
+        ratio: Math.round(((container.scrollTop - row.offsetTop) / row.offsetHeight) * 10000) / 10000,
+        ts: Date.now(),
+        synced: lastSyncedProgress?.hash === hash && lastSyncedProgress.page === pdfPageNum
+      };
+      writeStoredPositions(map);
+    }
+
+    function markReadingPositionSynced(hash, page) {
+      if (activeWorkspaceBook?.hash === hash) lastSyncedProgress = { hash, page };
+      const map = readStoredPositions();
+      if (map[hash]?.page === page && !map[hash].synced) {
+        map[hash].synced = true;
+        writeStoredPositions(map);
+      }
+    }
+
+    // An explicit page (search hit, citation, bookmark) always wins and opens at the top of that page.
+    // Otherwise the server's page is used, unless this device saved a newer one moments ago that the
+    // server had not confirmed yet (typical for a reload right after turning a page).
+    function resolveResumePosition(book, initialPage) {
+      const serverPage = Math.max(1, book.okunulan_sayfa || 1);
+      lastSyncedProgress = { hash: book.hash, page: serverPage };
+      if (initialPage && initialPage > 0) return { page: initialPage, ratio: null };
+      const saved = readStoredPositions()[book.hash];
+      if (!saved || !(saved.page >= 1)) return { page: serverPage, ratio: null };
+      const isFreshUnsynced = !saved.synced && Date.now() - (saved.ts || 0) < UNSYNCED_POSITION_TTL_MS;
+      const page = isFreshUnsynced ? saved.page : serverPage;
+      return { page, ratio: (saved.page === page && Number.isFinite(saved.ratio)) ? saved.ratio : null };
+    }
+
+    function restoreReadingPosition() {
+      if (pdfPageNum > 1) {
+        scrollToPage(pdfPageNum, { instant: true });
+      }
+      const container = document.getElementById('pdf-canvas-container');
+      const row = getPageRow(pdfPageNum);
+      if (pdfRestoreRatio !== null && container && row) {
+        holdPdfNavTarget(pdfPageNum, row.offsetTop);
+        container.scrollTop = Math.max(0, Math.round(row.offsetTop + pdfRestoreRatio * row.offsetHeight));
+      }
+      pdfRestoreRatio = null;
+      readingPositionReady = true;
+    }
+
+    window.addEventListener('pagehide', () => flushReadingProgress({ keepalive: true }));
+    document.addEventListener('visibilitychange', () => {
+      if (document.visibilityState === 'hidden') flushReadingProgress({ keepalive: true });
+    });
+
+    // --- Page navigation target -------------------------------------------------------------------
+    // While the view is still travelling to the requested page, the page passing under the viewport is
+    // not where the reader is. Without this, fast → presses were counted from the page left behind.
+    function holdPdfNavTarget(pageNum, targetTop) {
+      pdfNavTarget = pageNum;
+      pdfNavTargetTop = targetTop;
+      armPdfNavRelease();
+    }
+
+    function armPdfNavRelease() {
+      if (pdfNavReleaseTimer) clearTimeout(pdfNavReleaseTimer);
+      pdfNavReleaseTimer = setTimeout(releasePdfNavTarget, 250);
+    }
+
+    function releasePdfNavTarget() {
+      if (pdfNavReleaseTimer) clearTimeout(pdfNavReleaseTimer);
+      pdfNavReleaseTimer = null;
+      pdfNavTarget = null;
+    }
+
+    document.addEventListener('DOMContentLoaded', () => {
+      const container = document.getElementById('pdf-canvas-container');
+      ['wheel', 'touchmove', 'pointerdown'].forEach(type => {
+        container?.addEventListener(type, releasePdfNavTarget, { passive: true });
+      });
+    });
 
     function syncBookTotalPagesIfNeeded(book, totalPages) {
       if (!book || !totalPages || totalPages <= 0) return;
@@ -918,6 +1112,7 @@
     }
 
     function updateVisiblePageProgress(mostVisiblePage) {
+      if (pdfNavTarget !== null) return;
       if (!mostVisiblePage || Number.isNaN(mostVisiblePage) || pdfPageNum === mostVisiblePage) return;
       pdfPageNum = mostVisiblePage;
       syncPageIndicatorUI();
@@ -931,10 +1126,6 @@
 
       const container = document.getElementById('pdf-canvas-container');
       if (!container) return;
-
-      if (pdfDoc && pdfPageNum && !Number.isNaN(pdfPageNum) && pdfPageNum >= 1 && !pdfRenderedPages[pdfPageNum]) {
-        void renderPdfPageVirtual(pdfPageNum);
-      }
 
       const containerRect = container.getBoundingClientRect();
       const samplePage = Math.min(pdfPageCount, Math.max(1, Number.parseInt(pdfPageNum, 10) || 1));
@@ -969,6 +1160,7 @@
       let mostVisiblePage = (!Number.isNaN(pdfPageNum) && pdfPageNum >= 1) ? pdfPageNum : 1;
       let maxVisibleHeight = 0;
       const nearPages = new Set();
+      const wanted = [];
 
       for (let p = startPage; p <= pdfPageCount; p++) {
         const wrapper = document.getElementById(`pdf-page-wrapper-${p}`);
@@ -987,9 +1179,7 @@
         const isNearViewport = (rect.bottom >= minVisibleTop && rect.top <= maxVisibleBottom);
         if (isNearViewport) {
           nearPages.add(p);
-          if (pdfDoc && !pdfRenderedPages[p]) {
-            void renderPdfPageVirtual(p);
-          }
+          wanted.push({ p, away: Math.max(0, containerRect.top - rect.bottom, rect.top - containerRect.bottom) });
         } else if (rect.top > maxVisibleBottom) {
           if (!pdfIsSpreadMode || p === 1 || (p % 2 === 1)) {
             break;
@@ -1001,13 +1191,35 @@
         const renderedKeys = Object.keys(pdfRenderedPages);
         for (let i = 0; i < renderedKeys.length; i++) {
           const pNum = Number.parseInt(renderedKeys[i], 10);
-          if (!nearPages.has(pNum) && pdfRenderedPages[pNum] === 'done') {
+          // Pages still rendering are dropped too: scrolled past, they only hold up the visible one
+          if (!nearPages.has(pNum) && pNum !== pdfNavTarget) {
             cleanupOffscreenPage(pNum);
           }
         }
       }
+      if (pdfDoc) {
+        wanted.sort((x, y) => x.away - y.away || x.p - y.p);
+        pdfWantedPages = wanted.map(w => w.p);
+        pumpPageRenders();
+      }
 
       updateVisiblePageProgress(mostVisiblePage);
+    }
+
+    // Starts renders for the pages around the viewport, nearest first, a few at a time. The PDF worker
+    // handles requests in order, so asking for every page that flies by makes the visible one wait.
+    function pumpPageRenders() {
+      if (!pdfDoc) return;
+      let busy = 0;
+      for (const key in pdfRenderedPages) {
+        if (pdfRenderedPages[key] === 'rendering') busy++;
+      }
+      for (const p of pdfWantedPages) {
+        if (busy >= MAX_PARALLEL_PAGE_RENDERS) return;
+        if (pdfRenderedPages[p]) continue;
+        busy++;
+        void renderPdfPageVirtual(p);
+      }
     }
 
     async function renderTextLayerForPage(page, textLayer, viewport, pageNum, myGen, mySession) {
@@ -1039,7 +1251,7 @@
           const ocrPillText = document.getElementById('pdf-ocr-status-text');
           if (ocrPill) {
             ocrPill.style.display = 'inline-flex';
-            if (ocrPillText) ocrPillText.textContent = `OCR s.${pageNum}...`;
+            if (ocrPillText && !pdfOcrIndexLabel) ocrPillText.textContent = `OCR s.${pageNum}...`;
           }
           try {
             const ocrResp = await apiFetch(
@@ -1068,9 +1280,9 @@
               }
               textLayer.appendChild(frag);
               if (ocrData.full_text) {
-                pdfSearchTextCache[pageNum] = ocrData.full_text;
+                pdfOcrTexts[pageNum] = ocrData.full_text;
               }
-              if (ocrPillText) ocrPillText.textContent = 'OCR Aktif · Tümünü İndeksle';
+              if (ocrPillText) ocrPillText.textContent = pdfOcrIndexLabel || 'OCR Aktif · Tümünü İndeksle';
             } else if (ocrPillText) {
               ocrPillText.textContent = 'Taranmış Sayfa';
             }
@@ -1106,6 +1318,8 @@
       
       const myGen = pdfRenderGeneration;
       const mySession = workspaceSessionToken;
+      const claim = {};
+      pdfRenderClaims[pageNum] = claim;
       pdfRenderedPages[pageNum] = 'rendering';
       
       if (pdfRenderTasks[pageNum]) {
@@ -1116,6 +1330,7 @@
       try {
         const page = await pdfDoc.getPage(pageNum);
         if (myGen !== pdfRenderGeneration || mySession !== workspaceSessionToken) return;
+        if (pdfRenderClaims[pageNum] !== claim) return; // scrolled away meanwhile
 
         const container = document.getElementById('pdf-canvas-container');
         const wrapper = document.getElementById(`pdf-page-wrapper-${pageNum}`);
@@ -1192,9 +1407,9 @@
         pdfRenderTasks[pageNum] = renderTask;
         
         await renderTask.promise;
-        delete pdfRenderTasks[pageNum];
+        if (pdfRenderTasks[pageNum] === renderTask) delete pdfRenderTasks[pageNum];
 
-        if (myGen !== pdfRenderGeneration || mySession !== workspaceSessionToken) {
+        if (myGen !== pdfRenderGeneration || mySession !== workspaceSessionToken || pdfRenderClaims[pageNum] !== claim) {
           newCanvas.width = 0;
           newCanvas.height = 0;
           return;
@@ -1216,11 +1431,13 @@
         } else if (wrapper.isConnected) {
           wrapper.insertBefore(newCanvas, wrapper.firstChild);
         }
+        pumpPageRenders();
         
         if (textLayer) {
           await renderTextLayerForPage(page, textLayer, viewport, pageNum, myGen, mySession);
         }
       } catch (err) {
+        if (pdfRenderClaims[pageNum] !== claim) return; // a newer render owns this page now
         delete pdfRenderTasks[pageNum];
         if (err?.name === 'RenderingCancelledException') {
           if (myGen === pdfRenderGeneration) {
@@ -1320,6 +1537,7 @@
         const cssW = Math.max(1, Math.round(viewport.width));
         const cssH = Math.max(1, Math.round(viewport.height));
         pdfRenderedPages = {};
+        pdfRenderClaims = {};
         invalidatePageGeometry();
         
         for (let p = 1; p <= pdfPageCount; p++) {
@@ -1389,7 +1607,11 @@
         const targetTop = Math.max(0, row ? (row.offsetTop - 12) : (wrapper.offsetTop - 12));
         const isLargeJump = Math.abs(pageNum - prevPage) > 2;
         const reduced = typeof window.isMotionReduced === 'function' && window.isMotionReduced();
-        if (opts.instant || isLargeJump || reduced) {
+        const reachableTop = top => Math.min(top, container.scrollHeight - container.clientHeight);
+        const stillMoving = pdfNavTarget !== null
+          && Math.abs(container.scrollTop - reachableTop(pdfNavTargetTop)) > 4;
+        holdPdfNavTarget(pageNum, targetTop);
+        if (opts.instant || isLargeJump || reduced || stillMoving) {
           container.scrollTop = targetTop;
           checkVisiblePagesAndRender();
         } else {
@@ -1574,6 +1796,10 @@
       if (fnPop?.classList.contains('visible')) {
         fnPop.classList.remove('visible');
         fnPop.setAttribute('aria-hidden', 'true');
+      }
+      if (pdfNavTarget !== null) armPdfNavRelease();
+      if (readingPositionReady && !readingPositionTimer) {
+        readingPositionTimer = setTimeout(storeReadingPosition, 400);
       }
       if (scrollRaf) return;
       scrollRaf = requestAnimationFrame(() => {
@@ -1870,21 +2096,48 @@
     window.removeBookmarkAtPage = removeBookmarkAtPage;
 
     async function triggerCurrentBookOcrIndex() {
-      if (!activeWorkspaceBook?.hash) return;
+      const hash = activeWorkspaceBook?.hash;
+      if (!hash) return;
+      const mySession = workspaceSessionToken;
+      const setLabel = (label) => {
+        pdfOcrIndexLabel = label;
+        const pillTxt = document.getElementById('pdf-ocr-status-text');
+        if (pillTxt) pillTxt.textContent = label || 'OCR Aktif · Tümünü İndeksle';
+      };
       try {
-        const res = await apiFetch(`/api/books/${encodeURIComponent(activeWorkspaceBook.hash)}/ocr-index`, {
-          method: 'POST'
-        });
-        if (res?.ok) {
-          if (typeof showToast === 'function') {
-            showToast('Taranmış kitabın tüm sayfaları arka planda OCR ile indeksleniyor.', 'success');
+        const res = await apiFetch(`/api/books/${encodeURIComponent(hash)}/ocr-index`, { method: 'POST' });
+        if (!res?.ok) throw new Error(`HTTP ${res?.status}`);
+        const { task_id: taskId } = await res.json();
+        if (mySession !== workspaceSessionToken) return;
+        setLabel('OCR başlıyor…');
+        showToast('Taranmış sayfalar arka planda okunuyor. Bu sırada okumaya devam edebilirsiniz.', 'info');
+        if (typeof fetchTasksFromAPI === 'function') void fetchTasksFromAPI();
+
+        while (mySession === workspaceSessionToken) {
+          await new Promise(resolve => setTimeout(resolve, 2500));
+          if (mySession !== workspaceSessionToken) return;
+          const taskRes = await apiFetch(`/api/tasks/${encodeURIComponent(taskId)}`);
+          if (mySession !== workspaceSessionToken) return;
+          if (taskRes?.status === 404) return setLabel('');
+          const task = taskRes?.ok ? await taskRes.json() : null;
+          if (!task) continue;
+          if (task.status === 'success') {
+            setLabel('Tüm kitap aranabilir');
+            showToast(task.log_message || 'Kitap artık aranabilir.', 'success');
+            return;
           }
-          const pillTxt = document.getElementById('pdf-ocr-status-text');
-          if (pillTxt) pillTxt.textContent = 'OCR Arka Planda Çalışıyor';
-          if (typeof fetchTasksFromAPI === 'function') void fetchTasksFromAPI();
+          if (task.status === 'error') {
+            setLabel('');
+            showToast(task.log_message || 'OCR tamamlanamadı.', 'error');
+            return;
+          }
+          setLabel(`OCR %${Math.round(task.percentage || 0)}`);
         }
-      } catch (_e) {
-        if (typeof showToast === 'function') showToast('OCR indeksleme başlatılamadı.', 'error');
+      } catch (err) {
+        console.warn('OCR indeksleme başlatılamadı:', err);
+        if (mySession !== workspaceSessionToken) return;
+        setLabel('');
+        showToast('OCR indeksleme başlatılamadı.', 'error');
       }
     }
     window.triggerCurrentBookOcrIndex = triggerCurrentBookOcrIndex;

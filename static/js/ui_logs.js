@@ -457,7 +457,7 @@
         if (typeof closeOpsCenterSmooth === 'function') closeOpsCenterSmooth({ restoreFocus: false });
         openModal(book, triggerEl || undefined);
       } else if (typeof loadBooksFromAPI === 'function') {
-        loadBooksFromAPI(1, false).then(() => {
+        loadBooksFromAPI().then(() => {
           const b = (window.allBooks || []).find(x => x.dosya_hash === fileHash || x.hash === fileHash);
           if (b && typeof openModal === 'function') {
             if (typeof closeOpsCenterSmooth === 'function') closeOpsCenterSmooth({ restoreFocus: false });
@@ -701,7 +701,7 @@
           needsReload = true;
           if (typeof addChatMessage === 'function') {
             const ozet = String(t.task_data?.ozet || t.data?.ozet || '');
-            const aiFailed = ozet.includes('Analiz başarısız');
+            const aiFailed = ozet.includes('Analiz başarısız') || ozet.includes('API anahtarı yok');
             const chatNote = aiFailed
               ? `${t.filename} kütüphanenize eklendi. (Otomatik özet için Ayarlar'dan API anahtarı girebilirsiniz.)`
               : `${t.filename} başarıyla analiz edildi ve kütüphanenize eklendi.`;
@@ -711,9 +711,9 @@
       });
       if (needsReload) {
         if (typeof debouncedLoadBooksWs === 'function') {
-          debouncedLoadBooksWs(1, false);
+          debouncedLoadBooksWs();
         } else if (typeof loadBooksFromAPI === 'function') {
-          loadBooksFromAPI(1, false).catch(err => console.error("Book reload failed:", err));
+          loadBooksFromAPI().catch(err => console.error("Book reload failed:", err));
         }
       }
     }
@@ -1267,7 +1267,7 @@
       if (_xlsxLoadPromise) return _xlsxLoadPromise;
       _xlsxLoadPromise = new Promise((resolve, reject) => {
         const script = document.createElement('script');
-        script.src = '/static/vendor/xlsx/xlsx.full.min.js?v=2026120101';
+        script.src = '/static/vendor/xlsx/xlsx.full.min.js?v=2026123003';
         script.onload = () => resolve(window.XLSX);
         script.onerror = () => {
           _xlsxLoadPromise = null;

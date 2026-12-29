@@ -45,15 +45,21 @@ class TestSecurityAndAuthFixes:
         assert AUTH_COOKIE_NAME in res_ok.cookies
         assert len(AUTH_STATE["valid_tokens"]) == 1
 
-        # Expired handoff token must NOT mint a session
-        with _HANDOFF_LOCK:
-            _HANDOFF_TOKENS[token]["expires_at"] = time.time() - 10
+        # A redeemed handoff token must never mint another session.
+        res_reused = await async_client.get(f"/handoff/{token}", follow_redirects=False)
+        assert res_reused.status_code == 302
+        assert res_reused.headers.get("location") == "/"
+        assert AUTH_COOKIE_NAME not in res_reused.cookies
+        assert len(AUTH_STATE["valid_tokens"]) == 1
 
-        res_expired = await async_client.get(f"/handoff/{token}", follow_redirects=False)
+        # An expired token must not mint a session either.
+        expired_token = create_handoff_token("b" * 64, 1)
+        with _HANDOFF_LOCK:
+            _HANDOFF_TOKENS[expired_token]["expires_at"] = time.time() - 10
+        res_expired = await async_client.get(f"/handoff/{expired_token}", follow_redirects=False)
         assert res_expired.status_code == 302
         assert res_expired.headers.get("location") == "/"
         assert AUTH_COOKIE_NAME not in res_expired.cookies
-        assert len(AUTH_STATE["valid_tokens"]) == 1
 
     @pytest.mark.asyncio
     async def test_turkish_utf8_password_login_does_not_crash(self, async_client, monkeypatch):

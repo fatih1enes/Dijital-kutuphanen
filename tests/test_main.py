@@ -7,6 +7,9 @@ async def test_read_main(async_client):
     response = await async_client.get("/")
     assert response.status_code == 200
     assert "text/html" in response.headers["content-type"]
+    csp = response.headers.get("content-security-policy", "")
+    assert "default-src 'self'" in csp
+    assert "object-src 'none'" in csp
 
 
 async def test_auth_status(async_client):

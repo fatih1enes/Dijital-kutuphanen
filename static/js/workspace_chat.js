@@ -26,15 +26,55 @@
             '<div class="chat-stopped-pill"><i class="fas fa-stop-circle"></i> Yanıt isteği iptal edildi</div>';
         }
       }
-      activeTypewriterContainer = null;
-      activeTypewriterFullText = '';
-      const stopWrap = document.getElementById('workspace-stop-wrap');
-      if (stopWrap) stopWrap.style.display = 'none';
-      isWorkspaceChatLoading = false;
+      setActiveChatStream(null);
       const input = document.getElementById('workspace-chat-input');
       if (input) input.focus();
     }
     window.stopChatGeneration = stopChatGeneration;
+
+    // A conversation belongs to its book, not to the open reader. When the reader closes or moves to
+    // another book, the messages are put aside with their running answer, which goes on writing there.
+    const parkedChats = new Map(); // book hash -> { nodes, stream }
+    const MAX_PARKED_CHATS = 20;
+    let activeChatStream = null;
+
+    function parkWorkspaceChat() {
+      const hash = activeWorkspaceBook?.hash;
+      const chatMessages = document.getElementById('workspace-chat-messages');
+      if (hash && chatMessages?.querySelector('.chat-user')) {
+        parkedChats.delete(hash);
+        parkedChats.set(hash, { nodes: [...chatMessages.childNodes], stream: activeChatStream });
+        chatMessages.replaceChildren();
+        for (const [oldHash, chat] of parkedChats) {
+          if (parkedChats.size <= MAX_PARKED_CHATS) break;
+          if (!chat.stream) parkedChats.delete(oldHash);
+        }
+      }
+      setActiveChatStream(null);
+    }
+    window.parkWorkspaceChat = parkWorkspaceChat;
+
+    function restoreWorkspaceChat(hash) {
+      const chat = parkedChats.get(hash);
+      const chatMessages = document.getElementById('workspace-chat-messages');
+      if (!chat || !chatMessages) return false;
+      parkedChats.delete(hash);
+      chatMessages.replaceChildren(...chat.nodes);
+      chatMessages.scrollTop = chatMessages.scrollHeight;
+      setActiveChatStream(chat.stream && !chat.stream.finished ? chat.stream : null);
+      return true;
+    }
+    window.restoreWorkspaceChat = restoreWorkspaceChat;
+
+    function setActiveChatStream(stream) {
+      activeChatStream = stream;
+      activeChatAbortController = stream?.controller || null;
+      activeTypewriterContainer = stream?.container || null;
+      activeTypewriterFullText = stream?.text || '';
+      isWorkspaceChatLoading = Boolean(stream);
+      const stopWrap = document.getElementById('workspace-stop-wrap');
+      if (stopWrap) stopWrap.style.display = stream ? 'block' : 'none';
+    }
 
     function insertPromptChip(promptText) {
       const input = document.getElementById('workspace-chat-input');
@@ -219,7 +259,7 @@
       }
     }
 
-    function _storeCitationsOnElement(msgWrapEl, citationsList) {
+    function _storeCitationsOnElement(msgWrapEl, citationsList, stream) {
       if (!Array.isArray(citationsList) || citationsList.length === 0) return;
       const localMap = new Map();
       for (const c of citationsList) {
@@ -231,8 +271,9 @@
         localMap.get(p).push({
           snippet,
           score: c.score || 0,
-          bookTitle: c.book_title || activeWorkspaceBook?.title || ''
+          bookTitle: c.book_title || stream.bookTitle
         });
+        if (activeWorkspaceBook?.hash !== stream.bookHash) continue;
         if (!workspaceCitationsByPage.has(p)) {
           workspaceCitationsByPage.set(p, []);
         }
@@ -241,7 +282,7 @@
           existing.unshift({
             snippet,
             score: c.score || 0,
-            bookTitle: c.book_title || activeWorkspaceBook?.title || ''
+            bookTitle: c.book_title || stream.bookTitle
           });
         }
       }
@@ -306,18 +347,20 @@
       const groundingSlot = msgWrapEl?.querySelector('.chat-rag-grounding-slot');
       const targetContainer = msgWrapEl?.querySelector('.chat-msg-text');
 
-      isWorkspaceChatLoading = true;
       const abortCtrl = new AbortController();
-      activeChatAbortController = abortCtrl;
-      activeTypewriterFullText = '';
-      activeTypewriterContainer = targetContainer;
-
-      // Show Stop button IMMEDIATELY at t=0ms so user has real cancellation control
-      const stopWrap = document.getElementById('workspace-stop-wrap');
-      if (stopWrap) stopWrap.style.display = 'block';
+      const stream = {
+        bookHash: activeWorkspaceBook.hash,
+        bookTitle: activeWorkspaceBook.title || '',
+        controller: abortCtrl,
+        container: targetContainer,
+        text: '',
+        finished: false
+      };
+      // Also shows the Stop button at once, so the answer can be cancelled from the first moment
+      setActiveChatStream(stream);
 
       const isUserNearBottom = () => {
-        if (!chatMessages) return true;
+        if (!chatMessages || !msgWrapEl?.isConnected) return false;
         return (chatMessages.scrollHeight - chatMessages.scrollTop - chatMessages.clientHeight) < 75;
       };
 
@@ -343,7 +386,7 @@
           },
           {
             onCitations: (citations) => {
-              _storeCitationsOnElement(msgWrapEl, citations);
+              _storeCitationsOnElement(msgWrapEl, citations, stream);
               if (groundingSlot && Array.isArray(citations) && citations.length > 0) {
                 const uniquePages = [...new Set(citations.map(c => c.page))].slice(0, 5);
                 groundingSlot.innerHTML = `
@@ -355,12 +398,13 @@
               }
             },
             onSession: () => {
-              markSessionLoadedInBanner();
+              if (activeWorkspaceBook?.hash === stream.bookHash) markSessionLoadedInBanner();
             },
             onToken: (piece) => {
               if (!piece) return;
               accumulated += piece;
-              activeTypewriterFullText = accumulated;
+              stream.text = accumulated;
+              if (activeChatStream === stream) activeTypewriterFullText = accumulated;
               if (!rafId) {
                 rafId = requestAnimationFrame(flushStreamRender);
               }
@@ -398,13 +442,8 @@
           targetContainer.innerHTML = `<span style="color: var(--danger);">${esc(errText)}</span>`;
         }
       } finally {
-        if (activeChatAbortController === abortCtrl) {
-          activeChatAbortController = null;
-          activeTypewriterContainer = null;
-          activeTypewriterFullText = '';
-          isWorkspaceChatLoading = false;
-          if (stopWrap) stopWrap.style.display = 'none';
-        }
+        stream.finished = true;
+        if (activeChatStream === stream) setActiveChatStream(null);
       }
     }
 
@@ -420,7 +459,7 @@
         return globalHits[0].snippet;
       }
       if (pdfSearchTextCache && pdfSearchTextCache[pageNum]) {
-        const rawPage = String(pdfSearchTextCache[pageNum]).trim();
+        const rawPage = String(pdfSearchTextCache[pageNum].text || '').trim();
         if (rawPage) {
           return rawPage.length > 260 ? rawPage.slice(0, 260).trim() + '…' : rawPage;
         }

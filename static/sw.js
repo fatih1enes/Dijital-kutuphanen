@@ -1,5 +1,5 @@
 /* ═══════════ sw.js — Dijital Kütüphane PWA Service Worker ═══════════ */
-const CACHE_NAME = 'dijital-kutuphane-v2026120101';
+const CACHE_NAME = 'dijital-kutuphane-v2026123003';
 const PERSISTENT_CACHES = new Set([
   CACHE_NAME,
   'dijital-kutuphane-vault-v1'

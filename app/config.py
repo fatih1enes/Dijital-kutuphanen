@@ -286,6 +286,11 @@ def _resolve_candidate_api_key(api_key: str | None, cfg: dict, is_key_fn: Any) -
     return ""
 
 
+def can_use_ai(provider: str, api_key: str) -> bool:
+    """Cloud providers need a key; models on this computer do not."""
+    return bool(api_key) or provider in ("ollama", "lmstudio")
+
+
 def resolve_ai_credentials(
     provider: str | None = None,
     api_key: str | None = None,

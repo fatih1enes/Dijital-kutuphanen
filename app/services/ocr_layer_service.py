@@ -270,3 +270,93 @@ class OcrLayerService:
 
 
 ocr_layer_service = OcrLayerService()
+
+
+# Below this a PDF page counts as a scan; the reader uses the same limit.
+MIN_NATIVE_PAGE_CHARS = 15
+_MAX_FAILED_PAGES_AT_START = 3
+
+
+async def run_full_book_ocr(
+    task_id: str, file_hash: str, file_path: str, filename: str, total_pages: int
+) -> None:
+    """Read every scanned page of a PDF and make the whole book searchable."""
+    from app.database import get_db_context
+    from app.services.chunking_service import (
+        DocumentChunker,
+        _split_text_into_chunks,
+        index_document_chunks,
+        mark_page,
+    )
+    from app.tasks import STATUS_ERROR, STATUS_SUCCESS, update_task_status
+
+    def report(status: str, percentage: int, message: str) -> None:
+        update_task_status(task_id, status, percentage, message)
+
+    try:
+        native, _ = await asyncio.to_thread(
+            DocumentChunker.extract_pdf_chunks_and_text, file_path, file_hash
+        )
+        page_chunks: dict[int, list[str]] = {}
+        for chunk in native:
+            page_chunks.setdefault(int(chunk["sayfa_no"]), []).append(chunk["metin"])
+        scanned = [
+            p
+            for p in range(1, total_pages + 1)
+            if sum(len(t) for t in page_chunks.get(p, [])) < MIN_NATIVE_PAGE_CHARS
+        ]
+        read_pages = 0
+        last_reason = ""
+        async with get_db_context() as db:
+            for done, page_no in enumerate(scanned, start=1):
+                pct = min(94, max(6, int(done / len(scanned) * 90)))
+                report("processing", pct, f"Sayfa {page_no} okunuyor ({done}/{len(scanned)})...")
+                res = await ocr_layer_service.get_or_extract_page_ocr(
+                    db, file_hash, file_path, page_no
+                )
+                if not res.get("available"):
+                    last_reason = str(res.get("reason") or "")
+                    if read_pages == 0 and done >= min(_MAX_FAILED_PAGES_AT_START, len(scanned)):
+                        raise RuntimeError(last_reason or "sayfalar okunamadı")
+                    continue
+                read_pages += 1
+                text = str(res.get("full_text") or "").strip()
+                if text:
+                    page_chunks[page_no] = _split_text_into_chunks(text, max_chars=600)
+
+            chunks = [
+                {
+                    "dosya_hash": file_hash,
+                    "sayfa_no": page_no,
+                    "chunk_index": index,
+                    "metin": text,
+                    "char_count": len(text),
+                }
+                for index, (page_no, text) in enumerate(
+                    (p, t) for p in sorted(page_chunks) for t in page_chunks[p]
+                )
+            ]
+            if not await db.book_exists(file_hash):
+                raise RuntimeError("kitap bu sırada silindi")
+            await index_document_chunks(db, chunks)
+
+        # The AI chat reads this file; for a scan it was empty until now.
+        full_text = "\n\n".join(
+            mark_page(p, "\n".join(page_chunks[p])) for p in sorted(page_chunks)
+        )
+        if full_text:
+            await asyncio.to_thread(_write_full_text, file_path, full_text)
+        failed = len(scanned) - read_pages
+        note = f", {failed} sayfa okunamadı" if failed else ""
+        report(STATUS_SUCCESS, 100, f"Kitap aranabilir: {read_pages} sayfa okundu{note}.")
+    except Exception as err:
+        reason = str(err)
+        if "tesseract" in reason.lower():
+            reason = "Tesseract OCR bulunamadı. Ayarlardan yolunu belirtin."
+        report(STATUS_ERROR, 100, f"OCR indeksleme hatası: {reason}")
+        log_event("pdf", "ERROR", f"Full OCR index hatası ({filename}): {err}")
+
+
+def _write_full_text(file_path: str, text: str) -> None:
+    with open(f"{file_path}.full.txt", "w", encoding="utf-8") as f:
+        f.write(text)

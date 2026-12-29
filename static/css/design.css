@@ -3141,6 +3141,83 @@ button:active:not(:disabled),
   color: var(--danger);
 }
 
+.upload-batch {
+  padding: 0.85rem 1rem;
+  margin-bottom: 1.25rem;
+  background: var(--surface-elevated);
+  border: 1px solid var(--line);
+  border-radius: var(--r-sm);
+}
+
+.upload-batch[hidden] {
+  display: none;
+}
+
+.upload-batch-head {
+  display: flex;
+  align-items: center;
+  gap: 0.75rem;
+  color: var(--ink);
+}
+
+.upload-batch-title {
+  font-weight: 600;
+}
+
+.upload-batch-count {
+  margin-left: auto;
+  font-variant-numeric: tabular-nums;
+}
+
+.upload-batch-close {
+  width: 32px;
+  height: 32px;
+  background: transparent;
+  border: 1px solid var(--line);
+  border-radius: var(--r-xs);
+  color: var(--muted);
+  cursor: pointer;
+}
+
+.upload-batch-track {
+  height: 4px;
+  margin: 0.6rem 0 0.5rem;
+  background: var(--line);
+  overflow: hidden;
+}
+
+.upload-batch-track span {
+  display: block;
+  height: 100%;
+  background: var(--accent);
+  transform: scaleX(0);
+  transform-origin: left center;
+  transition: transform var(--t-ui) var(--ease-out);
+}
+
+.upload-batch-note,
+.upload-batch-failed {
+  font-size: 0.85rem;
+  color: var(--muted);
+}
+
+.upload-batch-failed {
+  margin-top: 0.4rem;
+}
+
+.upload-batch-failed summary {
+  cursor: pointer;
+  color: var(--danger);
+}
+
+.upload-batch-failed ul {
+  max-height: 180px;
+  margin: 0.4rem 0 0;
+  padding-left: 1.1rem;
+  overflow-y: auto;
+  overflow-wrap: anywhere;
+}
+
 .book-card.just-added {
   animation: cardJustAdded 1.8s var(--ease-editorial) forwards;
 }
@@ -5051,7 +5128,7 @@ button:active:not(:disabled),
 /* Tipografi Açılır Menüsü & Zengin EPUB Öğeleri */
 .doc-typography-popover {
   position: absolute;
-  top: 48px;
+  top: calc(var(--pdf-toolbar-h, 44px) + 4px);
   right: 64px;
   z-index: 55;
   width: 290px;
@@ -5188,6 +5265,98 @@ button:active:not(:disabled),
   font-size: 0.78rem;
   color: var(--muted);
   font-style: italic;
+}
+
+.doc-centered { text-align: center !important; }
+
+.doc-break {
+  width: 5rem;
+  margin: 1.8em auto;
+  border: 0;
+  border-top: 1px solid var(--line-strong);
+}
+
+.doc-reader-sheet .doc-list-item {
+  position: relative;
+  margin: 0 0 0.55em;
+  padding-left: calc(var(--doc-list-level, 1) * 1.6em);
+}
+
+.doc-reader-sheet .doc-list-item::before {
+  content: attr(data-marker);
+  position: absolute;
+  left: calc((var(--doc-list-level, 1) - 1) * 1.6em);
+  width: 1.3em;
+  text-align: right;
+}
+
+.doc-reader-sheet .doc-term { margin-bottom: 0.15em; font-weight: 600; }
+.doc-reader-sheet .doc-definition { padding-left: 1.6em; }
+
+.doc-pre {
+  margin: 1.1em 0;
+  padding: 0.8em 1em;
+  overflow-x: auto;
+  white-space: pre-wrap;
+  font-family: var(--font-mono);
+  font-size: 0.86em;
+  line-height: 1.55;
+  border: 1px solid var(--line);
+  border-radius: var(--r-sm);
+}
+
+.doc-table-wrap {
+  margin: 1.3em 0;
+  overflow-x: auto;
+}
+
+.doc-table {
+  width: 100%;
+  border-collapse: collapse;
+  font-size: 0.92em;
+  line-height: 1.5;
+}
+
+.doc-reader-sheet .doc-table th,
+.doc-reader-sheet .doc-table td {
+  font: inherit;
+  letter-spacing: inherit;
+  text-transform: none;
+  color: inherit;
+  background: none;
+  padding: 0.45em 0.7em;
+  border: 1px solid var(--line-strong);
+  text-align: left;
+  vertical-align: top;
+}
+
+.doc-reader-sheet .doc-table th { font-weight: 600; }
+
+.doc-link {
+  color: var(--accent);
+  text-decoration: underline;
+  text-underline-offset: 0.15em;
+}
+
+.pdf-search-scan-notice {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 0.75rem;
+  padding: 0.7rem 0.9rem;
+  border-bottom: 1px solid var(--line);
+  font-size: 0.78rem;
+  color: var(--ink);
+}
+
+.pdf-search-scan-notice button {
+  flex-shrink: 0;
+  padding: 0.35rem 0.7rem;
+  border: 1px solid var(--accent);
+  border-radius: var(--r-sm);
+  background: transparent;
+  color: var(--accent);
+  cursor: pointer;
 }
 
 .epub-footnote-ref {
@@ -5693,6 +5862,34 @@ body.modal-open {
 }
 
 .pdf-toolbar::-webkit-scrollbar {
+  display: none;
+}
+
+/* Set by fitPdfToolbar() when the content does not fit */
+.pdf-toolbar.is-compact .pdf-btn-label {
+  display: none;
+}
+
+.pdf-toolbar.is-compact .pdf-btn.text-btn:not(.ocr-status-pill),
+.pdf-toolbar.is-compact .pdf-btn.toggle-btn {
+  width: 32px;
+  height: 32px;
+  padding: 0;
+  justify-content: center;
+}
+
+.pdf-toolbar.is-wrapped {
+  flex-wrap: wrap;
+  overflow: visible;
+}
+
+.pdf-toolbar.is-wrapped .pdf-toolbar-group {
+  flex-wrap: wrap;
+  flex-shrink: 1;
+  min-width: 0;
+}
+
+.pdf-toolbar.is-wrapped .pdf-toolbar-divider {
   display: none;
 }
 

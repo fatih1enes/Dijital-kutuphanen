@@ -8,18 +8,21 @@ import html
 import os
 import re
 import urllib.parse
+import zipfile
 from io import BytesIO
 from typing import Any
 
-try:
-    import defusedxml.ElementTree as ET
-except ImportError:
-    from xml.etree import ElementTree as ET
-import zipfile
-
+import defusedxml.ElementTree as ET
 from PIL import Image
 
 from app.constants import MAX_COVER_BYTES, MAX_IMAGE_PIXELS, THUMBNAILS_DIR
+from app.epub_blocks import (
+    build_block,
+    parse_blocks,
+    parse_css_class_marks,
+    slice_runs,
+    table_text,
+)
 from app.logger import log_event
 
 
@@ -54,6 +57,8 @@ def clean_html_content(raw_html: str) -> str:
 
 
 MAX_EPUB_ENTRY_BYTES = 20 * 1024 * 1024  # 20 MB ceiling to prevent decompression bombs
+MAX_EPUB_ENTRY_COUNT = 2_000
+MAX_EPUB_TOTAL_UNCOMPRESSED_BYTES = 300 * 1024 * 1024
 _ZIP_READ_CHUNK_BYTES = 64 * 1024
 _ALLOWED_ZIP_COMPRESS_TYPES = frozenset({zipfile.ZIP_STORED, zipfile.ZIP_DEFLATED})
 
@@ -101,6 +106,30 @@ def safe_read_zip_entry(
     except Exception as e:
         log_event("epub", "WARNING", f"EPUB girdisi okunamadı ({entry_name}): {e}")
         return None
+
+
+def is_safe_epub_archive(z: zipfile.ZipFile) -> bool:
+    """Apply archive-wide limits before traversing untrusted EPUB members."""
+    infos = z.infolist()
+    if len(infos) > MAX_EPUB_ENTRY_COUNT:
+        log_event("epub", "WARNING", "EPUB girdi sayısı güvenlik limitini aşıyor.")
+        return False
+
+    total_uncompressed = 0
+    for info in infos:
+        if info.is_dir():
+            continue
+        if info.compress_type not in _ALLOWED_ZIP_COMPRESS_TYPES:
+            log_event("epub", "WARNING", "EPUB desteklenmeyen sıkıştırma türü içeriyor.")
+            return False
+        if info.file_size > MAX_EPUB_ENTRY_BYTES:
+            log_event("epub", "WARNING", "EPUB girdisi boyut limitini aşıyor.")
+            return False
+        total_uncompressed += info.file_size
+        if total_uncompressed > MAX_EPUB_TOTAL_UNCOMPRESSED_BYTES:
+            log_event("epub", "WARNING", "EPUB toplam açılmış boyut limitini aşıyor.")
+            return False
+    return True
 
 
 def _locate_opf_path(z: zipfile.ZipFile) -> str:
@@ -228,6 +257,8 @@ def extract_text_from_epub(file_path: str, max_chars: int = 50000) -> str:
 
     try:
         with zipfile.ZipFile(file_path, "r") as z:
+            if not is_safe_epub_archive(z):
+                return ""
             opf_path = _locate_opf_path(z)
             text_parts = _extract_text_from_spine(z, opf_path, max_chars) if opf_path else []
 
@@ -350,6 +381,8 @@ def extract_cover_from_epub(file_path: str, file_hash: str) -> bool:
 
     try:
         with zipfile.ZipFile(file_path, "r") as z:
+            if not is_safe_epub_archive(z):
+                return False
             cover_data = _find_cover_in_opf(z) or _find_cover_in_candidates(z)
             if cover_data:
                 return _save_cover_thumbnail(cover_data, out_path)
@@ -426,150 +459,61 @@ def _parse_html_blocks(
     z: zipfile.ZipFile | None = None,
     entry_dir: str = "",
     known_footnotes: dict[str, str] | None = None,
+    referenced_ids: set[str] | None = None,
+    class_marks: dict[str, set[str]] | None = None,
 ) -> tuple[str, list[dict[str, Any]]]:
-    """Extract chapter heading and rich structured blocks (headings, quotes, lists, images, footnotes) from EPUB XHTML."""
-    import html as html_lib
-
+    """Extract the chapter heading and the structured reader blocks from EPUB XHTML."""
     if not raw_html:
         return "", []
 
-    cleaned = re.sub(r"<(script|style|head)[^>]*>.*?</\1>", "", raw_html, flags=re.DOTALL | re.I)
-    # Remove explicit <aside epub:type="footnote"> blocks from main body flow so footnotes don't duplicate inline
-    cleaned_body = re.sub(
-        r"<aside\b[^>]*(?:footnote|endnote|rearnote)[^>]*>.*?</aside>",
-        "",
-        cleaned,
-        flags=re.DOTALL | re.I,
+    footnotes = known_footnotes or {}
+    # A note's own text is hidden from the page only if some mark in the book opens it.
+    hidden = set(footnotes) if referenced_ids is None else set(footnotes) & referenced_ids
+
+    def resolve_image(src: str) -> str | None:
+        if z is None:
+            return None
+        return _resolve_entry_path(z, entry_dir, src.split("#", 1)[0].split("?", 1)[0])
+
+    blocks = parse_blocks(raw_html, resolve_image, footnotes, hidden, class_marks or {})
+    chapter_title = next(
+        (re.sub(r"\s+", " ", b["text"]) for b in blocks if b["type"] in ("h1", "h2", "h3")), ""
     )
-
-    title_match = re.search(r"<h[1-3][^>]*>(.*?)</h[1-3]>", cleaned_body, flags=re.DOTALL | re.I)
-    chapter_title = ""
-    if title_match:
-        chapter_title = re.sub(r"<[^>]+>", " ", title_match.group(1))
-        chapter_title = re.sub(r"\s+", " ", html_lib.unescape(chapter_title)).strip()
-
-    blocks: list[dict[str, Any]] = []
-    fn_lookup = known_footnotes or {}
-
-    token_pattern = re.compile(
-        r"<(h1|h2|h3|blockquote|li|p|div)\b([^>]*)>(.*?)</\1>|<img\b([^>]*)/?>|<image\b([^>]*)/?>",
-        flags=re.DOTALL | re.I,
-    )
-    matches = list(token_pattern.finditer(cleaned_body))
-    if matches:
-        for m in matches:
-            img_attrs = m.group(4) or m.group(5)
-            if img_attrs is not None:
-                src_m = re.search(
-                    r'(?:src|xlink:href|href)=["\']([^"\']+)["\']', img_attrs, flags=re.I
-                )
-                alt_m = re.search(r'alt=["\']([^"\']*)["\']', img_attrs, flags=re.I)
-                raw_src = src_m.group(1).strip() if src_m else ""
-                alt_txt = html_lib.unescape(alt_m.group(1)).strip() if alt_m else ""
-                if raw_src and z is not None:
-                    clean_href = raw_src.split("#", 1)[0].split("?", 1)[0]
-                    resolved_img = _resolve_entry_path(z, entry_dir, clean_href)
-                    if resolved_img:
-                        blocks.append(
-                            {
-                                "type": "image",
-                                "tag": "img",
-                                "src": resolved_img,
-                                "alt": alt_txt,
-                                "text": alt_txt,
-                            }
-                        )
-                continue
-
-            tag = m.group(1).lower()
-            block_attrs = m.group(2) or ""
-            inner = m.group(3) or ""
-
-            # Skip standalone footnote definition list items at bottom if already captured in footnote popover map
-            id_m = re.search(r'\bid=["\']([^"\']+)["\']', block_attrs, flags=re.I)
-            if id_m and id_m.group(1) in fn_lookup and (
-                "footnote" in block_attrs.lower() or tag == "li"
-            ):
-                continue
-
-            if tag == "div" and re.search(
-                r"<(p|div|h1|h2|h3|blockquote|img|image)\b", inner, flags=re.I
-            ):
-                continue
-
-            # Check for embedded <img> inside <p> or <div>
-            if z is not None:
-                for inline_img in re.finditer(r"<img\b([^>]*)/?>", inner, flags=re.I):
-                    ia = inline_img.group(1)
-                    sm = re.search(r'src=["\']([^"\']+)["\']', ia, flags=re.I)
-                    am = re.search(r'alt=["\']([^"\']*)["\']', ia, flags=re.I)
-                    if sm:
-                        chref = sm.group(1).split("#", 1)[0].split("?", 1)[0]
-                        r_img = _resolve_entry_path(z, entry_dir, chref)
-                        if r_img:
-                            alt_s = html_lib.unescape(am.group(1)).strip() if am else ""
-                            blocks.append(
-                                {
-                                    "type": "image",
-                                    "tag": "img",
-                                    "src": r_img,
-                                    "alt": alt_s,
-                                    "text": alt_s,
-                                }
-                            )
-
-            # Extract inline footnote references (<a href="#fn1">1</a>) and strip raw anchor text to prevent "1 [1]" duplication
-            block_footnotes: list[dict[str, str]] = []
-            cleaned_inner_parts: list[str] = []
-            last_idx = 0
-            for a_m in re.finditer(
-                r'<a\b([^>]*href=["\']([^"\']*#([^"\']+))["\'][^>]*)>(.*?)</a>',
-                inner,
-                flags=re.DOTALL | re.I,
-            ):
-                a_attrs = a_m.group(1).lower()
-                frag_id = a_m.group(3).strip()
-                label_raw = re.sub(r"<[^>]+>", "", a_m.group(4)).strip()
-                clean_lbl = re.sub(r"^[(\[.]?\s*|\s*[)\].]?$", "", label_raw) or "*"
-                if frag_id in fn_lookup or "noteref" in a_attrs or re.match(
-                    r"^\[?\d+\.?\]?$", label_raw
-                ):
-                    fn_body = fn_lookup.get(frag_id, "")
-                    if fn_body:
-                        block_footnotes.append(
-                            {
-                                "id": frag_id,
-                                "label": clean_lbl,
-                                "content": fn_body,
-                            }
-                        )
-                        cleaned_inner_parts.append(inner[last_idx : a_m.start()])
-                        last_idx = a_m.end()
-                        continue
-                cleaned_inner_parts.append(inner[last_idx : a_m.end()])
-                last_idx = a_m.end()
-            cleaned_inner_parts.append(inner[last_idx:])
-            inner_no_fn = "".join(cleaned_inner_parts)
-
-            inner_with_br = re.sub(r"<br\s*/?>", "\n", inner_no_fn, flags=re.I)
-            plain = re.sub(r"<[^>]+>", "", inner_with_br)
-            plain = html_lib.unescape(plain)
-            plain = re.sub(r"[ \t]+", " ", plain).strip()
-            if not plain:
-                continue
-            btype = tag if tag in ("h1", "h2", "h3", "blockquote", "li") else "p"
-            blk_obj: dict[str, Any] = {"type": btype, "tag": btype, "text": plain}
-            if block_footnotes:
-                blk_obj["footnotes"] = block_footnotes
-            blocks.append(blk_obj)
-    else:
-        fallback = clean_html_content(raw_html)
-        for para in fallback.splitlines():
-            p = para.strip()
-            if p:
-                blocks.append({"type": "p", "tag": "p", "text": p})
-
     return chapter_title, blocks
+
+
+def _read_epub_class_marks(z: zipfile.ZipFile) -> dict[str, set[str]]:
+    """Collect the italic/bold/centred class names from the book's style sheets."""
+    marks: dict[str, set[str]] = {}
+    for name in [n for n in z.namelist() if n.lower().endswith(".css")][:20]:
+        data = safe_read_zip_entry(z, name, max_bytes=2 * 1024 * 1024)
+        if data:
+            for cls, found in parse_css_class_marks(_decode_epub_bytes(data)).items():
+                marks.setdefault(cls, set()).update(found)
+    return marks
+
+
+def _resolve_internal_links(
+    z: zipfile.ZipFile,
+    pages: list[dict[str, Any]],
+    page_entries: list[str],
+    entry_start_page: dict[str, int],
+    id_page: dict[tuple[str, str], int],
+) -> None:
+    """Replace links between the book's files with reader page numbers."""
+    for pg, entry in zip(pages, page_entries, strict=True):
+        for blk in pg["blocks"]:
+            cells = [c for row in blk.get("rows", []) for c in row]
+            for run in [r for holder in (blk, *cells) for r in holder.get("runs", [])]:
+                link = run.pop("_link", None)
+                if link is None:
+                    continue
+                path, _, fragment = link.partition("#")
+                target = _resolve_entry_path(z, os.path.dirname(entry), path) if path else entry
+                page = id_page.get((target or "", urllib.parse.unquote(fragment)))
+                page = page or entry_start_page.get(target or "")
+                if page:
+                    run["page"] = page
 
 
 def _parse_epub_rich_toc(
@@ -577,6 +521,7 @@ def _parse_epub_rich_toc(
     root_opf: Any,
     opf_dir: str,
     entry_start_page: dict[str, int],
+    id_page: dict[tuple[str, str], int],
 ) -> list[dict[str, Any]]:
     """Parse hierarchical TOC from EPUB3 <nav> or EPUB2 toc.ncx and map entries to virtual pages."""
     toc_items: list[dict[str, Any]] = []
@@ -587,7 +532,8 @@ def _parse_epub_rich_toc(
             return 1
         resolved = _resolve_entry_path(z, nav_dir, clean_part)
         if resolved and resolved in entry_start_page:
-            return entry_start_page[resolved]
+            fragment = urllib.parse.unquote(raw_href.partition("#")[2])
+            return id_page.get((resolved, fragment)) or entry_start_page[resolved]
         for k, p_no in entry_start_page.items():
             if k.endswith(clean_part) or os.path.basename(k) == os.path.basename(clean_part):
                 return p_no
@@ -706,6 +652,48 @@ def _parse_epub_rich_toc(
     return toc_items
 
 
+def _split_long_block(blk: dict[str, Any], chars_per_page: int) -> list[dict[str, Any]]:
+    """Split an over-long paragraph at sentence ends, or a table between rows."""
+    if blk["type"] == "table":
+        groups: list[list[Any]] = [[]]
+        size = 0
+        for row in blk["rows"]:
+            row_len = len(table_text([row]))
+            if groups[-1] and size + row_len > chars_per_page:
+                groups.append([])
+                size = 0
+            groups[-1].append(row)
+            size += row_len
+        parts = [
+            {"type": "table", "tag": "table", "rows": g, "text": table_text(g)} for g in groups
+        ]
+    else:
+        text = blk["text"]
+        spans: list[tuple[int, int]] = []
+        start = end = 0
+        cuts = [(m.start(), m.end()) for m in re.finditer(r"(?<=[.!?])\s+", text)]
+        pos = 0
+        for stop, following in [*cuts, (len(text), len(text))]:
+            if end > start and (end - start) + (stop - pos) > chars_per_page:
+                spans.append((start, end))
+                start = pos
+            end, pos = stop, following
+        spans.append((start, end))
+        runs = blk.get("runs") or [{"t": text}]
+        extra = {k: blk[k] for k in ("align",) if k in blk}
+        notes = blk.get("footnotes") or []
+        parts = []
+        notes_after = -1
+        for (a, b), next_a in zip(spans, [*(a for a, _ in spans[1:]), len(text)], strict=True):
+            if b > a:
+                piece = slice_runs(runs, a, b, notes_after, next_a)
+                parts.append(build_block("p", text[a:b], piece, notes, extra))
+                notes_after = next_a
+    if blk.get("_ids"):
+        parts[0]["_ids"] = blk["_ids"]
+    return parts
+
+
 def _paginate_blocks(
     blocks: list[dict[str, Any]],
     chapter_title: str,
@@ -740,29 +728,12 @@ def _paginate_blocks(
         btype = str(blk.get("type") or "p")
         btext = str(blk.get("text") or "")
         blen = 350 if btype == "image" else len(btext)
-        if blen > chars_per_page * 1.4 and btype == "p":
-            sentences = re.split(r"(?<=[.!?])\s+", btext)
-            buf: list[str] = []
-            buf_len = 0
-            for s in sentences:
-                if buf and buf_len + len(s) > chars_per_page:
-                    cur_blocks.append({"type": "p", "tag": "p", "text": " ".join(buf)})
-                    cur_chars += buf_len
-                    flush_page()
-                    buf = [s]
-                    buf_len = len(s)
-                else:
-                    buf.append(s)
-                    buf_len += len(s) + 1
-            if buf:
-                btext = " ".join(buf)
-                blen = len(btext)
-                new_blk: dict[str, Any] = {"type": "p", "tag": "p", "text": btext}
-                if blk.get("footnotes"):
-                    new_blk["footnotes"] = blk["footnotes"]
-                blk = new_blk
-            else:
-                continue
+        if blen > chars_per_page * 1.4 and btype in ("p", "table"):
+            *full_parts, blk = _split_long_block(blk, chars_per_page)
+            for part in full_parts:
+                cur_blocks.append(part)
+                flush_page()
+            blen = len(blk["text"])
 
         if cur_blocks and (cur_chars + blen > chars_per_page):
             flush_page()
@@ -771,6 +742,18 @@ def _paginate_blocks(
 
     flush_page()
     return pages
+
+
+def _title_pages_by_heading(pages: list[dict[str, Any]]) -> None:
+    """Name each page after the chapter it is in; one file can hold several chapters."""
+    current = ""
+    for pg in pages:
+        headings = [
+            re.sub(r"\s+", " ", b["text"]) if b["type"] in ("h1", "h2") else "" for b in pg["blocks"]
+        ]
+        current = headings[0] or current
+        pg["title"] = current or pg["title"]
+        current = next((h for h in reversed(headings) if h), current)
 
 
 def extract_structured_reader_pages(file_path: str, chars_per_page: int = 2200) -> dict[str, Any]:
@@ -786,6 +769,14 @@ def extract_structured_reader_pages(file_path: str, chars_per_page: int = 2200) 
     if lower.endswith(".epub"):
         try:
             with zipfile.ZipFile(file_path, "r") as z:
+                if not is_safe_epub_archive(z):
+                    return {
+                        "format": "epub",
+                        "total_pages": 0,
+                        "pages": [],
+                        "toc": [],
+                        "footnotes": {},
+                    }
                 opf_path = _locate_opf_path(z)
                 opf_dir = os.path.dirname(opf_path) if opf_path else ""
                 root_opf: Any = None
@@ -809,6 +800,7 @@ def extract_structured_reader_pages(file_path: str, chars_per_page: int = 2200) 
 
                 # Pass 1: collect all footnote/endnote definitions across spine files
                 decoded_entries: list[tuple[str, str]] = []
+                referenced_ids: set[str] = set()
                 for ep in entry_paths:
                     raw_bytes = safe_read_zip_entry(z, ep)
                     if not raw_bytes:
@@ -816,10 +808,16 @@ def extract_structured_reader_pages(file_path: str, chars_per_page: int = 2200) 
                     raw_html = _decode_epub_bytes(raw_bytes)
                     decoded_entries.append((ep, raw_html))
                     all_footnotes.update(_extract_footnotes_from_html(raw_html))
+                    referenced_ids.update(
+                        re.findall(r"""href=["'][^"'#]*#([^"']+)["']""", raw_html, flags=re.I)
+                    )
 
                 # Pass 2: build paginated structured blocks and track start_page per spine file
                 spine_toc: list[dict[str, Any]] = []
                 entry_start_page: dict[str, int] = {}
+                id_page: dict[tuple[str, str], int] = {}
+                page_entries: list[str] = []
+                class_marks = _read_epub_class_marks(z)
                 chapter_idx = 0
                 for ep, raw_html in decoded_entries:
                     ep_dir = os.path.dirname(ep)
@@ -828,6 +826,8 @@ def extract_structured_reader_pages(file_path: str, chars_per_page: int = 2200) 
                         z=z,
                         entry_dir=ep_dir,
                         known_footnotes=all_footnotes,
+                        referenced_ids=referenced_ids,
+                        class_marks=class_marks,
                     )
                     if not blocks:
                         continue
@@ -838,6 +838,7 @@ def extract_structured_reader_pages(file_path: str, chars_per_page: int = 2200) 
                     ch_pages = _paginate_blocks(
                         blocks, label, start_page=start_p, chars_per_page=chars_per_page
                     )
+                    _title_pages_by_heading(ch_pages)
                     if ch_pages:
                         spine_toc.append(
                             {
@@ -849,9 +850,17 @@ def extract_structured_reader_pages(file_path: str, chars_per_page: int = 2200) 
                             }
                         )
                         pages.extend(ch_pages)
+                        page_entries.extend([ep] * len(ch_pages))
+                        for pg in ch_pages:
+                            for blk in pg["blocks"]:
+                                for el_id in blk.pop("_ids", []):
+                                    id_page.setdefault((ep, el_id), pg["page"])
 
+                _resolve_internal_links(z, pages, page_entries, entry_start_page, id_page)
                 if root_opf is not None and entry_start_page:
-                    rich_toc = _parse_epub_rich_toc(z, root_opf, opf_dir, entry_start_page)
+                    rich_toc = _parse_epub_rich_toc(
+                        z, root_opf, opf_dir, entry_start_page, id_page
+                    )
                     toc = rich_toc if rich_toc else spine_toc
                 else:
                     toc = spine_toc

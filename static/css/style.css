@@ -5629,7 +5629,7 @@
       .pdf-btn .pdf-btn-label {
         display: none !important;
       }
-      .pdf-btn.text-btn,
+      .pdf-btn.text-btn:not(.ocr-status-pill),
       .pdf-btn.toggle-btn {
         width: 32px !important;
         height: 32px !important;
@@ -5688,7 +5688,7 @@
       .pdf-btn .pdf-btn-label {
         display: none !important;
       }
-      .pdf-btn.text-btn,
+      .pdf-btn.text-btn:not(.ocr-status-pill),
       .pdf-btn.toggle-btn {
         width: 32px !important;
         height: 32px !important;
@@ -6282,7 +6282,7 @@
        ═════════════════════════════════════════════════════════════ */
     .pdf-search-bar {
       position: absolute;
-      top: 52px;
+      top: calc(var(--pdf-toolbar-h, 44px) + 8px);
       right: 20px;
       z-index: 50;
       background: var(--paper);

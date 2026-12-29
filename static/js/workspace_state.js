@@ -54,6 +54,26 @@
     let pdfIsFitWidth = false;
     let pdfIsFitHeight = false;
     let saveProgressDebounceTimer = null;
+
+    // Page renders: nearest page first, and only a few at once (see pumpPageRenders)
+    const MAX_PARALLEL_PAGE_RENDERS = 2;
+    let pdfWantedPages = [];
+    let pdfRenderClaims = {};
+
+    // Page the reader asked for with the arrows/buttons; scrolling towards it must not change pdfPageNum
+    let pdfNavTarget = null;
+    let pdfNavTargetTop = 0;
+    let pdfNavReleaseTimer = null;
+
+    // Reading position: page goes to the server, the spot inside the page stays on this device
+    const READ_POSITIONS_KEY = 'lib-read-positions';
+    const MAX_READ_POSITIONS = 200;
+    const UNSYNCED_POSITION_TTL_MS = 10 * 60 * 1000;
+    let pendingProgress = null;
+    let lastSyncedProgress = null;
+    let pdfRestoreRatio = null;
+    let readingPositionReady = false;
+    let readingPositionTimer = null;
     let pdfIsSpreadMode = false;
     try {
       pdfIsSpreadMode = localStorage.getItem('pdf_spread_mode') === 'true';
@@ -78,7 +98,7 @@
     const PDFJS_VENDOR_BASE = '/static/vendor/pdfjs/';
     const PDFJS_CDN_BASE = PDFJS_VENDOR_BASE;
     if (window.pdfjsLib && !window.pdfjsLib.GlobalWorkerOptions.workerSrc) {
-      window.pdfjsLib.GlobalWorkerOptions.workerSrc = `${PDFJS_VENDOR_BASE}pdf.worker.min.js?v=2026120101`;
+      window.pdfjsLib.GlobalWorkerOptions.workerSrc = `${PDFJS_VENDOR_BASE}pdf.worker.min.js?v=2026123003`;
     }
     const pdfPrefetchCache = new Map();
     let zoomWillChangeTimer = null;
@@ -94,7 +114,9 @@
     let pdfSearchResults = [];
     let pdfSearchCurrentMatchIdx = -1;
     let pdfSearchPageMatchesCount = {};
-    let pdfSearchTextCache = {};
+    let pdfSearchTextCache = {}; // page -> { text, textLower }
+    let pdfOcrTexts = {}; // page -> text read by OCR, for pages that are only an image
+    let pdfOcrIndexLabel = ''; // progress of the running full-book OCR, shown on the pill
     let isPdfSearchOpen = false;
     let isPdfSearchDrawerOpen = false;
     let pdfSearchDebounceTimer = null;

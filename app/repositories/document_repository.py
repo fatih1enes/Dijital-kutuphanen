@@ -253,7 +253,8 @@ class DocumentRepository:
             "pages_desc": "okunulan_sayfa DESC",
         }
         order_clause = allowed_sorts.get(sort or "", "sira_numarasi ASC, ekleme_tarihi DESC")
-        select_query += f" ORDER BY {order_clause} LIMIT ? OFFSET ?"
+        # The id keeps equal rows in one order, so no book is lost or repeated between pages.
+        select_query += f" ORDER BY {order_clause}, id DESC LIMIT ? OFFSET ?"
 
         cursor = await self.conn.execute(count_query, params)
         count_row = await cursor.fetchone()
@@ -392,6 +393,7 @@ class DocumentRepository:
         await self.conn.execute("DELETE FROM kitap_chunks_fts WHERE dosya_hash = ?", (file_hash,))
         for extra_table in (
             "kitap_ocr_sayfalar",
+            "kitap_indeks_surumu",
             "kitap_yer_imleri",
             "okuma_oturumlari",
             "srs_kartlari",

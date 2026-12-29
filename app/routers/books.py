@@ -26,7 +26,7 @@ from fastapi_cache import FastAPICache
 from PIL import Image
 
 from app.auth import _ensure_authorized
-from app.config import is_real_api_key, load_config, resolve_ai_credentials
+from app.config import can_use_ai, is_real_api_key, load_config, resolve_ai_credentials
 from app.constants import (
     CHUNK_READ_SIZE,
     DEFAULT_MAX_PAGES,
@@ -229,7 +229,7 @@ async def update_book_order(
 @router.post(
     "/upload",
     responses={
-        400: {"description": "Geçersiz dosya formatı, türetilmiş dosya veya eksik API anahtarı"},
+        400: {"description": "Geçersiz dosya formatı, veya türetilmiş dosya"},
         413: {"description": "Dosya boyutu çok büyük"},
     },
 )
@@ -243,7 +243,7 @@ async def upload_pdf(
     x_ai_base_url: str | None = Header(None, alias="X-AI-Base-URL"),
     db: DatabaseManager = Depends(get_db),
 ) -> dict:
-    """Upload PDF endpoint supporting multiple AI providers via headers."""
+    """Add a PDF, EPUB or TXT; without an AI key it is added without AI analysis."""
     _ensure_authorized(request)
     cfg = load_config()
 
@@ -255,13 +255,6 @@ async def upload_pdf(
         cfg=cfg,
         is_key_fn=is_real_api_key,
     )
-
-    is_local = provider in ("ollama", "lmstudio")
-    if not api_key and not is_local:
-        raise HTTPException(
-            status_code=400,
-            detail="AI API Key is required (X-AI-Key header or saved settings)",
-        )
 
     _validate_upload_filename(file.filename or "")
 
@@ -362,10 +355,7 @@ def _is_ignorable_sync_file(file_path: str) -> bool:
     return False
 
 
-@router.post(
-    "/books/sync",
-    responses={400: {"description": "AI API Key is required to scan/process files."}},
-)
+@router.post("/books/sync")
 async def sync_library(
     request: Request,
     x_ai_provider: str | None = Header(None, alias="X-AI-Provider"),
@@ -387,13 +377,6 @@ async def sync_library(
         cfg=cfg,
         is_key_fn=is_real_api_key,
     )
-
-    is_local = provider in ("ollama", "lmstudio")
-    if not api_key and not is_local:
-        raise HTTPException(
-            status_code=400,
-            detail="AI API Key is required to scan/process files.",
-        )
 
     watch_dir = str(cfg.get("watchfolder_path", "")).strip()
     watch_dir_valid = bool(watch_dir and os.path.isdir(watch_dir))
@@ -610,8 +593,7 @@ async def reanalyze_book(
         is_key_fn=is_real_api_key,
     )
 
-    is_local = provider in ("ollama", "lmstudio")
-    if not api_key and not is_local:
+    if not can_use_ai(provider, api_key):
         raise HTTPException(
             status_code=400,
             detail="Yapay zeka analizini çalıştırmak için API anahtarı gereklidir.",
@@ -811,8 +793,8 @@ async def get_reader_content(
     total_pages = int(data.get("total_pages") or 0)
     if total_pages > 0 and await db._has_page_size_columns():
         await db.conn.execute(
-            "UPDATE kitaplar SET sayfa_sayisi = ? WHERE dosya_hash = ? AND COALESCE(sayfa_sayisi, 0) = 0",
-            (total_pages, file_hash),
+            "UPDATE kitaplar SET sayfa_sayisi = ? WHERE dosya_hash = ? AND COALESCE(sayfa_sayisi, 0) != ?",
+            (total_pages, file_hash, total_pages),
         )
         await db.conn.commit()
 
@@ -1180,74 +1162,51 @@ async def trigger_full_book_ocr_index(
         raise HTTPException(status_code=400, detail="OCR indeksleme yalnızca PDF içindir.")
 
     from app.pdf import get_pdf_page_count
-    from app.tasks import ACTIVE_TASKS, update_task_status
+    from app.services.ocr_layer_service import run_full_book_ocr
+    from app.tasks import active_tasks, register_task
+
+    # A second click follows the job that is already running for this book.
+    for running_id, running in list(active_tasks.items()):
+        if running.get("ocr_book") == file_hash and running.get("status") == "processing":
+            return {"status": STATUS_SUCCESS, "task_id": running_id, "total_pages": 0}
 
     total_pages = await asyncio.to_thread(get_pdf_page_count, safe_path)
     task_id = f"ocr-{uuid.uuid4().hex[:10]}"
-    ACTIVE_TASKS[task_id] = {
-        "filename": f"OCR Katmanı: {filename}",
-        "status": "processing",
-        "percentage": 5,
-        "log_message": f"{total_pages} sayfalık taranmış belge OCR kuyruğuna alındı...",
-        "last_update": time.time(),
-        "logs": [],
-    }
+    register_task(
+        task_id,
+        {
+            "filename": f"OCR Katmanı: {filename}",
+            "ocr_book": file_hash,
+            "status": "processing",
+            "percentage": 5,
+            "log_message": f"{total_pages} sayfalık belge OCR kuyruğuna alındı...",
+            "last_update": time.time(),
+            "logs": [],
+        },
+    )
 
-    async def _run_full_ocr_job() -> None:
-        from app.database import get_db_context
-        from app.services.chunking_service import _split_text_into_chunks, index_document_chunks
-        from app.services.ocr_layer_service import ocr_layer_service
-
-        try:
-            all_chunks: list[dict[str, Any]] = []
-            chunk_idx = 0
-            max_p = max(1, min(total_pages, 400))
-            async with get_db_context() as bg_db:
-                for p_no in range(1, max_p + 1):
-                    pct = min(94, max(6, int((p_no / max_p) * 90)))
-                    update_task_status(
-                        task_id,
-                        "processing",
-                        pct,
-                        f"Sayfa {p_no}/{max_p} OCR metin katmanı çıkarılıyor...",
-                    )
-                    res_p = await ocr_layer_service.get_or_extract_page_ocr(
-                        bg_db, file_hash, safe_path, p_no
-                    )
-                    ft = str(res_p.get("full_text") or "").strip()
-                    if ft:
-                        for c_txt in _split_text_into_chunks(ft, max_chars=600):
-                            all_chunks.append(
-                                {
-                                    "dosya_hash": file_hash,
-                                    "sayfa_no": p_no,
-                                    "chunk_index": chunk_idx,
-                                    "metin": c_txt,
-                                    "char_count": len(c_txt),
-                                }
-                            )
-                            chunk_idx += 1
-
-                if all_chunks:
-                    await index_document_chunks(bg_db, all_chunks)
-
-            update_task_status(
-                task_id,
-                STATUS_SUCCESS,
-                100,
-                f"Taranmış PDF OCR tamamlandı ({len(all_chunks)} aranabilir pasaj).",
-            )
-        except Exception as ocr_job_err:
-            update_task_status(task_id, "error", 100, f"OCR indeksleme hatası: {ocr_job_err}")
-            log_event("pdf", "ERROR", f"Full OCR index hatası ({filename}): {ocr_job_err}")
-
-    bg_task = asyncio.create_task(_run_full_ocr_job())
+    bg_task = asyncio.create_task(
+        run_full_book_ocr(task_id, file_hash, safe_path, filename, total_pages)
+    )
     bg_set = getattr(request.app.state, "background_tasks", None)
     if isinstance(bg_set, set):
         bg_set.add(bg_task)
         bg_task.add_done_callback(bg_set.discard)
 
     return {"status": STATUS_SUCCESS, "task_id": task_id, "total_pages": total_pages}
+
+
+@router.get("/books/{file_hash}/ocr-text")
+async def get_book_ocr_text(
+    file_hash: str, request: Request, db: DatabaseManager = Depends(get_db)
+) -> dict[str, Any]:
+    """Return the text of every page of a scanned book that has been read by OCR so far."""
+    file_hash = validate_file_hash(file_hash)
+    _ensure_authorized(request)
+    cur = await db.conn.execute(
+        "SELECT sayfa_no, full_text FROM kitap_ocr_sayfalar WHERE dosya_hash = ?", (file_hash,)
+    )
+    return {"pages": {str(r[0]): str(r[1] or "") for r in await cur.fetchall()}}
 
 
 @router.get("/books/{file_hash}/bookmarks")
@@ -1356,3 +1315,18 @@ async def serve_epub_embedded_asset(
             "X-Content-Type-Options": "nosniff",
         },
     )
+
+
+# Declared last so fixed paths such as /books/duplicates keep matching first
+@router.get("/books/{file_hash}", responses={404: {"description": ERR_BOOK_NOT_FOUND}})
+async def get_single_book(
+    file_hash: str, request: Request, db: DatabaseManager = Depends(get_db)
+) -> dict[str, Any]:
+    """Return one book's metadata, for opening a book that is not in the loaded library page."""
+    file_hash = validate_file_hash(file_hash)
+    _ensure_authorized(request)
+    book = await db.get_book_by_hash(file_hash)
+    if not book:
+        raise HTTPException(status_code=404, detail=ERR_BOOK_NOT_FOUND)
+    book.pop("dosya_yolu", None)
+    return book

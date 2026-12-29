@@ -39,6 +39,13 @@
 
     function openWorkspace(book, initialPage = null, opts = {}) {
       if (!book) return;
+      if (activeWorkspaceBook) {
+        // Another book (or another page of this one) is being opened over an open reader
+        flushReadingProgress();
+        readingPositionReady = false;
+        stopNeuralTTS();
+        parkWorkspaceChat();
+      }
       const mySession = ++workspaceSessionToken;
       activeWorkspaceBook = book;
       
@@ -73,7 +80,12 @@
       if (!opts.fromPopState && window.history && typeof window.history.pushState === 'function') {
         if (window.history.state?.workspaceBook !== book.hash) {
           try {
-            window.history.pushState({ workspaceBook: book.hash }, '', window.location.pathname);
+            // The book is in the address, so a reload or the Forward button brings it back
+            window.history.pushState(
+              { workspaceBook: book.hash },
+              '',
+              `${window.location.pathname}?open_book=${encodeURIComponent(book.hash)}`
+            );
           } catch (_) {}
         }
       }
@@ -139,11 +151,15 @@
         </div>
       `;
 
+      const chatRestored = restoreWorkspaceChat(book.hash);
+
       apiFetch(`/api/workspace/chat-history/${book.hash}`)
         .then(res => (res && res.ok) ? res.json() : null)
         .then(data => {
           if (mySession !== workspaceSessionToken) return;
-          applyWorkspaceChatHistory(data, chatMessages);
+          const alreadyAsking = Boolean(chatMessages.querySelector('.chat-user'));
+          if (!chatRestored && !alreadyAsking) applyWorkspaceChatHistory(data, chatMessages);
+          else if (data?.has_active_session) updateBannerForActiveSession();
         })
         .catch(err => {
           console.debug('Chat history load error:', err);
@@ -243,18 +259,7 @@
           clearInterval(activeTypewriterTimer);
           activeTypewriterTimer = null;
         }
-        const stopWrap = document.getElementById('workspace-stop-wrap');
-        if (stopWrap) stopWrap.style.display = 'none';
-
-        if (window.speechSynthesis?.speaking) {
-          window.speechSynthesis.cancel();
-        }
-        isSpeaking = false;
-        const ttsBtn = document.getElementById('pdf-tts-btn');
-        if (ttsBtn) {
-          ttsBtn.classList.remove('active');
-          ttsBtn.innerHTML = '<i class="fas fa-volume-high"></i> <span class="pdf-btn-label">Dinle</span>';
-        }
+        parkWorkspaceChat();
 
         cleanupCustomPdfViewer();
 
@@ -290,9 +295,14 @@
       restoreFocus();
     }
 
-    window.addEventListener('popstate', () => {
-      const readerEl = document.getElementById('workspace-reader');
-      if (readerEl && readerEl.classList.contains('open')) {
+    window.addEventListener('popstate', (e) => {
+      const isOpen = Boolean(document.getElementById('workspace-reader')?.classList.contains('open'));
+      const targetHash = e.state?.workspaceBook || null;
+      if (targetHash) {
+        if (!isOpen || activeWorkspaceBook?.hash !== targetHash) {
+          void openWorkspaceAtPage(targetHash, null, { fromPopState: true });
+        }
+      } else if (isOpen) {
         closeWorkspace({ fromPopState: true });
       }
     });
@@ -1017,6 +1027,7 @@
         const container = document.getElementById('pdf-canvas-container');
         if (container) {
           e.preventDefault();
+          releasePdfNavTarget();
           const scrollDistance = container.clientHeight * 0.78;
           if (e.shiftKey) {
             container.scrollBy({ top: -scrollDistance, behavior: 'smooth' });
@@ -1142,18 +1153,36 @@
     }
     window.closeHandoffModal = closeHandoffModal;
 
-    // Direct page teleportation helper
-    function openWorkspaceAtPage(bookOrHash, pageNum) {
+    // The library list is loaded in parts, so a book may exist without being in allBooks yet.
+    // Opening it without its file name would treat an EPUB as a PDF and fail.
+    async function findBookByHash(hash) {
+      const inList = items => (Array.isArray(items) ? items.find(b => (b.hash || b.dosya_hash) === hash) : null);
+      const loaded = inList(window.allBooks);
+      if (loaded) return loaded;
+      try {
+        const res = await apiFetch(`/api/books/${encodeURIComponent(hash)}`);
+        if (res?.ok) return mapBookRow(await res.json());
+        if (res && res.status < 500) return null;
+      } catch (_) {}
+      return inList(await window.OfflineVault?.loadCatalogSnapshot?.()) || null;
+    }
+
+    // Direct page teleportation helper; without a page number the book opens where it was left
+    async function openWorkspaceAtPage(bookOrHash, pageNum = null, opts = {}) {
       let book = bookOrHash;
       if (typeof bookOrHash === 'string') {
-        if (typeof allBooks !== 'undefined' && Array.isArray(allBooks)) {
-          book = allBooks.find(b => (b.hash || b.dosya_hash) === bookOrHash);
-        }
+        const sessionBefore = workspaceSessionToken;
+        book = await findBookByHash(bookOrHash);
+        if (sessionBefore !== workspaceSessionToken) return; // something else was opened meanwhile
         if (!book) {
-          book = { hash: bookOrHash, title: 'Belge', category: 'PDF' };
+          if (window.history.state?.workspaceBook === bookOrHash) {
+            window.history.replaceState(null, '', window.location.pathname);
+          }
+          if (typeof showToast === 'function') showToast('Kitap kütüphanede bulunamadı.', 'warning');
+          return;
         }
       }
-      openWorkspace(book, pageNum);
+      openWorkspace(book, pageNum, opts);
     }
     window.openWorkspaceAtPage = openWorkspaceAtPage;
 
@@ -1168,3 +1197,30 @@
     window.deleteHighlight = deleteHighlight;
     window.jumpToHighlight = jumpToHighlight;
     window.editExistingNote = editExistingNote;
+
+    // The toolbar's content varies (scan button, labels, chat width), so it is measured:
+    // first the labels go, then the buttons continue on a second row. None is ever cut off.
+    function fitPdfToolbar() {
+      const viewer = document.getElementById('custom-pdf-viewer');
+      const bar = viewer?.querySelector('.pdf-toolbar');
+      if (!bar?.clientWidth) return;
+      const overflows = () => bar.scrollWidth > bar.clientWidth + 1;
+      bar.classList.remove('is-compact', 'is-wrapped');
+      if (overflows()) bar.classList.add('is-compact');
+      if (overflows()) bar.classList.add('is-wrapped');
+      viewer.style.setProperty('--pdf-toolbar-h', `${bar.offsetHeight}px`);
+    }
+
+    (function watchPdfToolbar() {
+      const bar = document.querySelector('#custom-pdf-viewer .pdf-toolbar');
+      if (!bar || typeof ResizeObserver === 'undefined') return;
+      let frame = 0;
+      const observer = new ResizeObserver(() => {
+        if (frame) return;
+        frame = requestAnimationFrame(() => {
+          frame = 0;
+          fitPdfToolbar();
+        });
+      });
+      [bar, ...bar.querySelectorAll('.pdf-toolbar-group')].forEach(el => observer.observe(el));
+    })();

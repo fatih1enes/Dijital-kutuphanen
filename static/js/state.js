@@ -1,6 +1,5 @@
 /* ═══════════ state.js — Global State & Constants ═══════════ */
 var allBooks = [];
-var currentPage = 1;
 var totalBooks = 0;
 var isLoadingMore = false;
 var allCollections = [];
