@@ -76,7 +76,7 @@ async def login(request: Request, payload: LoginRequest | None = None) -> JSONRe
         remaining = auth_mod._remaining_lock_seconds(client_host, now)
         raise HTTPException(
             status_code=429,
-            detail=f"Çok fazla hatalı deneme yapıldı. Lütfen {remaining} saniye sonra tekrar deneyin.",
+            detail=f"Çok fazla yanlış deneme oldu. {remaining} saniye sonra yeniden deneyebilirsin.",
         )
 
     if payload is not None:

@@ -20,13 +20,7 @@
       container.addEventListener('click', (e) => {
         if (!isMobileReaderViewport()) return;
         if (hasScrolled) return;
-        if (e.target.closest('button') || e.target.closest('a') || e.target.closest('input') ||
-            e.target.closest('#pdf-floating-bar') || e.target.closest('.sticky-note-marker') ||
-            e.target.closest('#pdf-search-bar') || e.target.closest('.pdf-notes-sidebar') ||
-            e.target.closest('.pdf-toc-sidebar') || e.target.closest('.workspace-chat-pane') ||
-            e.target.closest('.mobile-appearance-sheet')) {
-          return;
-        }
+        if (e.target.closest('button, a, input, .sticky-note-marker, .doc-table-wrap')) return;
         const sel = window.getSelection();
         if (sel && sel.toString().trim().length > 0) return;
 
@@ -48,27 +42,14 @@
       }
       const mySession = ++workspaceSessionToken;
       activeWorkspaceBook = book;
+      pdfFindOnOpen = opts.find || null;
       
       // Reset copy chat button if active
       resetCopyButtonUI();
       
-      // Sync meta text and cover slot
-      document.getElementById('workspace-book-cat').textContent = book.category || 'Belge';
       document.getElementById('workspace-book-title').textContent = book.title || 'İsimsiz';
-      const mobTitle = document.getElementById('mobile-reader-book-title');
-      if (mobTitle) mobTitle.textContent = book.title || 'İsimsiz Eser';
+      document.title = `${book.title || 'İsimsiz'} — Kütüphanem`;
 
-      document.title = `${book.title || 'İsimsiz Eser'} — Kütüphanem`;
-      const coverSlot = document.getElementById('workspace-cover-slot');
-      if (coverSlot) {
-        const coverSrc = typeof window.getBookCoverUrl === 'function'
-          ? window.getBookCoverUrl(book.hash)
-          : `/thumbnails/${book.hash}.jpg`;
-        coverSlot.innerHTML = book.has_cover
-          ? `<img src="${coverSrc}" alt="${esc(book.title || '')}">`
-          : `<i class="fas fa-book-open" style="font-size:0.75rem; color:var(--muted);"></i>`;
-      }
-      
       // Reset banner
       resetBannerState();
 
@@ -80,8 +61,10 @@
       if (!opts.fromPopState && window.history && typeof window.history.pushState === 'function') {
         if (window.history.state?.workspaceBook !== book.hash) {
           try {
+            // A window (book details, for example) opened the book: its step in the history becomes the book's
+            const remember = window.history.state?.pencere ? 'replaceState' : 'pushState';
             // The book is in the address, so a reload or the Forward button brings it back
-            window.history.pushState(
+            window.history[remember](
               { workspaceBook: book.hash },
               '',
               `${window.location.pathname}?open_book=${encodeURIComponent(book.hash)}`
@@ -89,50 +72,16 @@
           } catch (_) {}
         }
       }
-      const isMobileDevice = isMobileReaderViewport();
-      readerEl.classList.add('open');
+      placeReaderTools();
+      resetReaderPanels();
       readerEl.classList.remove('controls-hidden');
-      readerEl.classList.toggle('is-mobile-reader', isMobileDevice);
+      readerEl.classList.add('open');
       document.body.classList.add('modal-open');
-
-      if (!opts.viaViewTransition) {
-        readerEl.classList.add('workspace-entering');
-        setTimeout(() => {
-          readerEl.classList.remove('workspace-entering');
-          if (readerEl.classList.contains('open')) {
-            document.body.classList.add('workspace-settled');
-          }
-        }, 460);
-      } else {
-        readerEl.classList.remove('workspace-entering');
-        if (readerEl.classList.contains('open')) {
-          document.body.classList.add('workspace-settled');
-        }
-      }
-
-      // On mobile viewports, start in immersive reading mode with bottom sheet chat collapsed
-      const cp = document.getElementById('workspace-chat-pane');
-      const tb = document.getElementById('btn-toggle-workspace-chat');
-      const lbl = document.getElementById('workspace-chat-toggle-label');
-      const backdrop = document.getElementById('mobile-chat-backdrop');
-      const resizeHandle = document.getElementById('workspace-resize-handle');
-      if (isMobileDevice) {
-        if (cp) {
-          cp.classList.add('collapsed');
-          cp.style.flex = '';
-          cp.style.width = '';
-          cp.style.minWidth = '';
-          cp.style.maxWidth = '';
-        }
-        const pdfPane = document.getElementById('workspace-pdf-pane');
-        if (pdfPane) pdfPane.style.flex = '';
-        if (tb) tb.classList.remove('active');
-        if (lbl) lbl.textContent = 'AI';
-        if (backdrop) backdrop.classList.remove('active');
-        if (resizeHandle) resizeHandle.style.display = 'none';
-      } else if (resizeHandle) {
-        resizeHandle.style.display = cp?.classList.contains('collapsed') ? 'none' : 'flex';
-      }
+      showBookWait(book, opts.fromRect || null);
+      // The shelf underneath stops being laid out once the reader covers it completely
+      setTimeout(() => {
+        if (readerEl.classList.contains('open')) document.body.classList.add('workspace-settled');
+      }, 520);
 
       setupImmersiveMobileReaderToggle();
 
@@ -144,12 +93,7 @@
 
       // Load previous persistent chat history from server if exists
       const chatMessages = document.getElementById('workspace-chat-messages');
-      chatMessages.innerHTML = `
-        <div class="chat-msg chat-ai">
-          <div class="chat-msg-avatar"><i class="fas fa-wand-magic-sparkles"></i></div>
-          <div class="chat-msg-text">Merhaba! Şu anda <strong>${esc(book.title)}</strong> eseri üzerinde konuşmaya hazırız. Kitabın ana fikirleri, terimleri veya sormak istediğiniz kısımları hakkında sorular sorabilirsiniz.</div>
-        </div>
-      `;
+      renderAskIntro(chatMessages);
 
       const chatRestored = restoreWorkspaceChat(book.hash);
 
@@ -159,7 +103,7 @@
           if (mySession !== workspaceSessionToken) return;
           const alreadyAsking = Boolean(chatMessages.querySelector('.chat-user'));
           if (!chatRestored && !alreadyAsking) applyWorkspaceChatHistory(data, chatMessages);
-          else if (data?.has_active_session) updateBannerForActiveSession();
+          else if (data?.has_active_session) markBookLoaded();
         })
         .catch(err => {
           console.debug('Chat history load error:', err);
@@ -178,79 +122,49 @@
       }, 120);
     }
 
+    // Opens the reader from a cover on the shelf, the "continue" band or the book details
     function openBookWithMorph(cardOrCover, book, initialPage = null) {
-      let originArg = cardOrCover;
-      let bookArg = book;
-      if (typeof cardOrCover === 'string' && (!book || book instanceof HTMLElement)) {
-        const hashStr = cardOrCover;
-        originArg = book instanceof HTMLElement ? book : document.querySelector(`.book-card[data-hash="${hashStr}"]`);
-        bookArg = (typeof allBooks !== 'undefined' ? allBooks.find(b => b.hash === hashStr) : null);
-      }
-
-      const targetBook = bookArg || (typeof allBooks !== 'undefined' ? allBooks.find(b => b.hash === originArg?.dataset?.hash) : null);
+      const origin = cardOrCover instanceof HTMLElement ? cardOrCover : null;
+      const targetBook = book || (window.allBooks || []).find(b => b.hash === origin?.dataset?.hash);
       if (!targetBook) return;
 
       const readerEl = document.getElementById('workspace-reader');
       const modalEl = document.getElementById('modal');
-      const fromOpenModal = Boolean(modalEl && modalEl.classList.contains('open'));
-      let originTarget = originArg;
-      if (fromOpenModal && !(originTarget instanceof HTMLElement)) {
-        originTarget = modalEl.querySelector('.modal-cover-wrap');
-      }
+      const fromDetails = Boolean(modalEl?.classList.contains('open'));
+      const shelfCard = document.querySelector(`.book-card[data-hash="${targetBook.hash}"]`);
+      const cover = fromDetails
+        ? modalEl.querySelector('.detail-cover')
+        : (origin?.matches('.continue-cover') ? origin : (origin?.querySelector('.card-cover') || shelfCard?.querySelector('.card-cover')));
+      const rect = cover?.getBoundingClientRect();
+      const visible = rect?.width && rect.bottom > 0 && rect.top < window.innerHeight;
 
-      // Okuyucu kapatıldığında odağı tetikleyiciye veya eşleşen kitap kartına geri döndür
       if (readerEl) {
-        const returnCandidate = fromOpenModal
-          ? (modalEl._sourceTriggerEl || document.querySelector(`.book-card[data-hash="${targetBook.hash}"]`))
-          : ((originArg instanceof HTMLElement && originArg.isConnected)
-            ? (originArg.closest('button, .shelf-item, .book-card') || originArg)
-            : (document.activeElement instanceof HTMLElement ? document.activeElement : null));
-        readerEl._returnFocusEl = returnCandidate;
+        readerEl._returnFocusEl = fromDetails
+          ? (modalEl._sourceTriggerEl || shelfCard)
+          : (origin?.isConnected ? (origin.closest('button, .book-card') || origin) : document.activeElement);
+        readerEl._fromHero = Boolean(origin?.matches('.continue-cover'));
       }
-
-      const card = (originTarget instanceof HTMLElement)
-        ? (originTarget.closest('.book-card, .shelf-item, .modal-editorial-layout, .modal-layout') || originTarget)
-        : document.querySelector(`.book-card[data-hash="${targetBook.hash}"]`);
-      const cover = card ? (card.querySelector('.card-cover, .shelf-item-cover, .modal-cover-wrap') || card) : null;
-
-      const dismissOpenModalImmediate = () => {
-        if (!fromOpenModal || !modalEl) return;
-        modalEl.removeEventListener('keydown', window._modalTabTrapHandler);
-        if (typeof window._clearModalFocusEntry === 'function') {
-          window._clearModalFocusEntry(modalEl);
-        } else if (typeof window.releaseModalFocus === 'function') {
-          window.releaseModalFocus(modalEl, { restore: false });
-        }
-        modalEl.classList.remove('open', 'closing');
-        modalEl.style.display = '';
-        modalEl._sourceTriggerEl = null;
-        window.currentModalHash = null;
-      };
-
-      const enterReader = () => {
-        if (fromOpenModal) {
-          dismissOpenModalImmediate();
-        }
-        openWorkspace(targetBook, initialPage, { viaViewTransition: false });
-      };
-
-      enterReader();
+      openWorkspace(targetBook, initialPage, { fromRect: visible ? rect : null });
+      if (fromDetails && typeof dismissBookDetails === 'function') dismissBookDetails();
     }
     window.openBookWithMorph = openBookWithMorph;
 
     function closeWorkspace(opts = {}) {
-      ++workspaceSessionToken;
       const readerEl = document.getElementById('workspace-reader');
       const currentBook = activeWorkspaceBook;
       const returnEl = readerEl?._returnFocusEl || null;
+      const fromHero = Boolean(readerEl?._fromHero);
       const savedScrollY = typeof window._preWorkspaceScrollY === 'number' ? window._preWorkspaceScrollY : null;
       window._preWorkspaceScrollY = null;
+      flushReadingProgress();
+      storeReadingPosition();
+      readingPositionReady = false;
+      ++workspaceSessionToken;
 
-      const doClose = () => {
+      const closeNow = () => {
         document.body.classList.remove('workspace-settled');
-        if (readerEl) readerEl.classList.remove('open', 'workspace-entering', 'controls-hidden');
-        const anyModal = document.querySelector('.modal-overlay.open, .modal-overlay.closing, .logs-modal.open');
-        if (!anyModal) {
+        readerEl?.classList.remove('open', 'controls-hidden');
+        if (!document.querySelector('.modal-overlay.open, .modal-overlay.closing, .logs-modal.open')) {
           document.body.classList.remove('modal-open');
         }
         document.title = 'Kütüphanem';
@@ -260,14 +174,17 @@
           activeTypewriterTimer = null;
         }
         parkWorkspaceChat();
-
         cleanupCustomPdfViewer();
+        noteBookClosed(currentBook);
 
         activeWorkspaceBook = null;
         isFullBookLoaded = false;
 
         if (!opts.fromPopState && window.history && typeof window.history.replaceState === 'function') {
-          if (window.history.state?.workspaceBook || window.location.search.includes('open_book=')) {
+          if (window.history.state?.pencere) {
+            // A sheet was open over the page: its step is taken back first (see the popstate handler)
+            bookStepToClear = true;
+          } else if (window.history.state?.workspaceBook || window.location.search.includes('open_book=')) {
             try {
               window.history.replaceState(null, '', window.location.pathname);
             } catch (_) {}
@@ -278,24 +195,28 @@
         }
       };
 
-      const restoreFocus = () => {
-        if (readerEl) readerEl._returnFocusEl = null;
-        requestAnimationFrame(() => {
-          const fallbackCard = currentBook ? document.querySelector(`.book-card[data-hash="${currentBook.hash}"]`) : null;
-          const focusTarget = (returnEl && returnEl.isConnected && returnEl.getClientRects().length > 0)
-            ? returnEl
-            : ((fallbackCard && fallbackCard.getClientRects().length > 0) ? fallbackCard : null);
-          if (focusTarget && typeof focusTarget.focus === 'function') {
-            focusTarget.focus({ preventScroll: true });
-          }
-        });
-      };
+      closeIntoShelf(currentBook, fromHero, closeNow);
 
-      doClose();
-      restoreFocus();
+      if (readerEl) {
+        readerEl._returnFocusEl = null;
+        readerEl._fromHero = false;
+      }
+      requestAnimationFrame(() => {
+        const card = currentBook ? document.querySelector(`.book-card[data-hash="${currentBook.hash}"]`) : null;
+        const target = [returnEl, card].find(el => el?.isConnected && el.getClientRects().length > 0);
+        target?.focus?.({ preventScroll: true });
+      });
     }
 
+    let bookStepToClear = false;
     window.addEventListener('popstate', (e) => {
+      const ownStep = handleBackStep(e.state);
+      if (bookStepToClear) {
+        bookStepToClear = false;
+        window.history.replaceState(null, '', window.location.pathname);
+        return;
+      }
+      if (ownStep) return;
       const isOpen = Boolean(document.getElementById('workspace-reader')?.classList.contains('open'));
       const targetHash = e.state?.workspaceBook || null;
       if (targetHash) {
@@ -306,309 +227,6 @@
         closeWorkspace({ fromPopState: true });
       }
     });
-
-    document.addEventListener('DOMContentLoaded', () => {
-      const handle = document.getElementById('workspace-resize-handle');
-      const pdfPane = document.getElementById('workspace-pdf-pane');
-      const chatPane = document.getElementById('workspace-chat-pane');
-      const reader = document.getElementById('workspace-reader');
-      
-      if (!handle || !pdfPane || !chatPane) return;
-      
-      let isDragging = false;
-      let resizeRaf = 0;
-      let pendingClientX = null;
-
-      const applyResizeFrame = () => {
-        resizeRaf = 0;
-        if (!isDragging || pendingClientX === null) return;
-        const totalWidth = window.innerWidth;
-        // Limit: PDF pane minimum 380px or 28%, Chat pane min 280px or 20%
-        const minPdfPercent = Math.max(25, (380 / totalWidth) * 100);
-        const maxPdfPercent = Math.min(80, ((totalWidth - 300) / totalWidth) * 100);
-        const leftWidthPercent = Math.max(minPdfPercent, Math.min(maxPdfPercent, (pendingClientX / totalWidth) * 100));
-
-        const pdfF = leftWidthPercent / 100;
-        const chatF = (100 - leftWidthPercent) / 100;
-        pdfPane.style.flex = `${pdfF} 1 0px`;
-        chatPane.style.flex = `${chatF} 1 0px`;
-        chatPane.style.width = 'auto';
-        chatPane.style.minWidth = '280px';
-        lastPdfFlex = pdfPane.style.flex;
-        lastChatFlex = chatPane.style.flex;
-      };
-      
-      const onMouseDown = (e) => {
-        isDragging = true;
-        handle.classList.add('active');
-        if (reader) reader.classList.add('is-resizing');
-        document.body.style.cursor = 'col-resize';
-        document.body.style.userSelect = 'none';
-        if (!document.getElementById('iframe-drag-mask')) {
-          const iframeMask = document.createElement('div');
-          iframeMask.id = 'iframe-drag-mask';
-          iframeMask.style.position = 'absolute';
-          iframeMask.style.inset = '0';
-          iframeMask.style.zIndex = '9999';
-          pdfPane.appendChild(iframeMask);
-        }
-      };
-      
-      const onMouseMove = (e) => {
-        if (!isDragging) return;
-        const clientX = e.clientX || e.touches?.[0]?.clientX;
-        if (!clientX) return;
-        pendingClientX = clientX;
-        if (!resizeRaf) {
-          resizeRaf = requestAnimationFrame(applyResizeFrame);
-        }
-      };
-      
-      const onMouseUp = () => {
-        if (!isDragging) return;
-        if (resizeRaf) {
-          cancelAnimationFrame(resizeRaf);
-          resizeRaf = 0;
-        }
-        if (pendingClientX !== null) {
-          applyResizeFrame();
-          pendingClientX = null;
-        }
-        isDragging = false;
-        handle.classList.remove('active');
-        if (reader) reader.classList.remove('is-resizing');
-        document.body.style.cursor = '';
-        document.body.style.userSelect = '';
-        document.getElementById('iframe-drag-mask')?.remove();
-        if (pdfDoc && (pdfIsFitWidth || pdfIsFitHeight) && typeof resizeAllPagesForZoom === 'function') {
-          resizeAllPagesForZoom();
-        }
-        window.dispatchEvent(new Event('resize'));
-      };
-      
-      handle.addEventListener('mousedown', onMouseDown);
-      handle.addEventListener('touchstart', onMouseDown, { passive: true });
-      
-      window.addEventListener('mousemove', onMouseMove);
-      window.addEventListener('touchmove', onMouseMove, { passive: true });
-      
-      window.addEventListener('mouseup', onMouseUp);
-      window.addEventListener('touchend', onMouseUp);
-
-      // Double-click to reset split-pane to default clean ratio
-      handle.addEventListener('dblclick', () => {
-        pdfPane.style.flex = '1 1 0px';
-        chatPane.style.flex = '0 0 380px';
-        chatPane.style.width = '380px';
-        lastPdfFlex = null;
-        lastChatFlex = null;
-        if (pdfDoc && (pdfIsFitWidth || pdfIsFitHeight) && typeof resizeAllPagesForZoom === 'function') {
-          resizeAllPagesForZoom();
-        }
-        window.dispatchEvent(new Event('resize'));
-      });
-
-      // Enable horizontal mouse wheel scroll on the pdf toolbar
-      const toolbar = document.querySelector('.pdf-toolbar');
-      if (toolbar) {
-        toolbar.addEventListener('wheel', (e) => {
-          if (e.deltaY !== 0 && toolbar.scrollWidth > toolbar.clientWidth) {
-            e.preventDefault();
-            toolbar.scrollLeft += (e.deltaY * 0.85);
-          }
-        }, { passive: false });
-      }
-    });
-
-    function _refitReaderAfterChatToggle(prevScrollRatio) {
-      const container = document.getElementById('pdf-canvas-container');
-      const applyScrollRatio = () => {
-        if (container && prevScrollRatio > 0 && container.scrollHeight > container.clientHeight) {
-          container.scrollTop = Math.round(prevScrollRatio * (container.scrollHeight - container.clientHeight));
-        }
-      };
-      if (pdfDoc && (pdfIsFitWidth || pdfIsFitHeight) && typeof resizeAllPagesForZoom === 'function') {
-        resizeAllPagesForZoom();
-        setTimeout(() => requestAnimationFrame(applyScrollRatio), 90);
-      } else {
-        requestAnimationFrame(applyScrollRatio);
-      }
-      window.dispatchEvent(new Event('resize'));
-    }
-
-    function toggleWorkspaceChatPane() {
-      const chatPane = document.getElementById('workspace-chat-pane');
-      const pdfPane = document.getElementById('workspace-pdf-pane');
-      const resizeHandle = document.getElementById('workspace-resize-handle');
-      const toggleBtn = document.getElementById('btn-toggle-workspace-chat');
-      const label = document.getElementById('workspace-chat-toggle-label');
-      const backdrop = document.getElementById('mobile-chat-backdrop');
-      const scrollContainer = document.getElementById('pdf-canvas-container');
-      if (!chatPane) return;
-
-      if (workspaceChatPaneTimer) {
-        clearTimeout(workspaceChatPaneTimer);
-        workspaceChatPaneTimer = null;
-      }
-
-      const prevScrollRatio = (scrollContainer && scrollContainer.scrollHeight > scrollContainer.clientHeight)
-        ? scrollContainer.scrollTop / (scrollContainer.scrollHeight - scrollContainer.clientHeight)
-        : 0;
-      const isCurrentlyCollapsed = chatPane.classList.contains('collapsed') || chatPane.classList.contains('m-exit');
-      const isCollapsed = !isCurrentlyCollapsed;
-      const isMobile = window.innerWidth <= 860 || document.getElementById('workspace-reader')?.classList.contains('is-mobile-reader');
-      const reduced = window.Motion && typeof window.Motion.reduced === 'function' && window.Motion.reduced();
-
-      if (backdrop) {
-        backdrop.classList.toggle('active', !isCollapsed && isMobile);
-      }
-
-      if (resizeHandle) {
-        resizeHandle.style.display = (isCollapsed || isMobile) ? 'none' : 'flex';
-      }
-      if (toggleBtn) {
-        toggleBtn.classList.toggle('active', !isCollapsed);
-        toggleBtn.setAttribute('aria-expanded', String(!isCollapsed));
-        toggleBtn.title = isCollapsed ? 'AI Asistan Panelini Aç' : 'AI Asistan Panelini Gizle (Odaklı Okuma)';
-      }
-      if (label) {
-        if (isCollapsed) {
-          label.textContent = isMobile ? 'AI' : 'AI Aç';
-        } else {
-          label.textContent = 'AI Paneli';
-        }
-      }
-
-      const applyDesktopExpandedLayout = () => {
-        if (isMobile) {
-          chatPane.style.flex = '';
-          chatPane.style.width = '';
-          chatPane.style.minWidth = '';
-          chatPane.style.maxWidth = '';
-          if (pdfPane) pdfPane.style.flex = '';
-        } else if (pdfPane) {
-          chatPane.style.maxWidth = '800px';
-          chatPane.style.minWidth = '280px';
-          if (lastPdfFlex && lastChatFlex) {
-            pdfPane.style.flex = lastPdfFlex;
-            chatPane.style.flex = lastChatFlex;
-            chatPane.style.width = 'auto';
-          } else {
-            pdfPane.style.flex = '1 1 0px';
-            chatPane.style.flex = '0 0 380px';
-            chatPane.style.width = '380px';
-          }
-        }
-      };
-
-      const applyCollapsedLayout = () => {
-        chatPane.classList.add('collapsed');
-        chatPane.classList.remove('m-exit', 'm-enter');
-        if (isMobile) {
-          chatPane.style.flex = '';
-          chatPane.style.width = '';
-          chatPane.style.minWidth = '';
-          chatPane.style.maxWidth = '';
-          if (pdfPane) pdfPane.style.flex = '';
-        } else if (pdfPane) {
-          if (chatPane.style.flex && chatPane.style.flex !== '0 0 0px') {
-            lastChatFlex = chatPane.style.flex;
-            lastPdfFlex = pdfPane.style.flex;
-          }
-          chatPane.style.flex = '0 0 0px';
-          chatPane.style.width = '0px';
-          chatPane.style.minWidth = '0px';
-          chatPane.style.maxWidth = '0px';
-          pdfPane.style.flex = '1 1 100%';
-        }
-        _refitReaderAfterChatToggle(prevScrollRatio);
-        if (toggleBtn && toggleBtn.isConnected && typeof toggleBtn.focus === 'function') {
-          toggleBtn.focus({ preventScroll: true });
-        }
-      };
-
-      if (!isCollapsed) {
-        chatPane.classList.remove('collapsed', 'm-exit');
-        applyDesktopExpandedLayout();
-        const chatInput = document.getElementById('workspace-chat-input');
-        if (!isMobile && window.Motion && typeof window.Motion.enter === 'function') {
-          void window.Motion.enter(chatPane, {
-            className: 'm-enter',
-            origin: 'right center',
-            cleanExitClass: 'm-exit',
-            focusEl: chatInput
-          });
-        } else {
-          chatPane.style.transformOrigin = isMobile ? 'bottom center' : 'right center';
-          if (chatInput) {
-            setTimeout(() => chatInput.focus({ preventScroll: true }), reduced ? 20 : 220);
-          }
-        }
-        workspaceChatPaneTimer = setTimeout(() => {
-          workspaceChatPaneTimer = null;
-          _refitReaderAfterChatToggle(prevScrollRatio);
-        }, reduced ? 16 : 240);
-      } else if (!isMobile && window.Motion && typeof window.Motion.exit === 'function') {
-        chatPane.style.transformOrigin = 'right center';
-        void window.Motion.exit(chatPane, {
-          className: 'm-exit',
-          afterFn: applyCollapsedLayout
-        });
-      } else {
-        applyCollapsedLayout();
-      }
-    }
-    window.toggleWorkspaceChatPane = toggleWorkspaceChatPane;
-
-    // Mobile bottom sheet velocity drag gesture for reader chat pane
-    (function setupMobileChatSheetDrag() {
-      const chatPane = document.getElementById('workspace-chat-pane');
-      const chatHeader = document.getElementById('workspace-chat-header');
-      if (!chatPane || !chatHeader) return;
-
-      let startY = 0;
-      let currentY = 0;
-      let isDragging = false;
-      let startTime = 0;
-
-      chatHeader.addEventListener('touchstart', (e) => {
-        if (!isMobileReaderViewport()) return;
-        if (e.target.closest('button') || e.target.closest('a')) return;
-        if (chatPane.classList.contains('collapsed')) return;
-        startY = e.touches[0].clientY;
-        currentY = startY;
-        startTime = Date.now();
-        isDragging = true;
-        chatPane.style.transition = 'none';
-      }, { passive: true });
-
-      window.addEventListener('touchmove', (e) => {
-        if (!isDragging || !isMobileReaderViewport()) return;
-        currentY = e.touches[0].clientY;
-        const deltaY = currentY - startY;
-        if (deltaY > 0) {
-          chatPane.style.transform = `translateY(${deltaY}px)`;
-        }
-      }, { passive: true });
-
-      window.addEventListener('touchend', () => {
-        if (!isDragging || !isMobileReaderViewport()) return;
-        isDragging = false;
-        chatPane.style.transition = '';
-        const deltaY = currentY - startY;
-        const elapsed = Date.now() - startTime;
-        const velocity = deltaY / Math.max(elapsed, 1);
-
-        if (deltaY > 80 || (velocity > 0.4 && deltaY > 20)) {
-          chatPane.style.transform = '';
-          if (!chatPane.classList.contains('collapsed')) {
-            toggleWorkspaceChatPane();
-          }
-        } else {
-          chatPane.style.transform = '';
-        }
-      });
-    })();
 
     function selectModalNoteColor(colorHex, colorClass) {
       pdfActiveNoteColorClass = colorClass;
@@ -628,29 +246,6 @@
     }
     window.selectModalNoteColor = selectModalNoteColor;
 
-    function toggleNotesSidebar() {
-      const sidebar = document.getElementById('pdf-notes-sidebar');
-      const btn = document.getElementById('pdf-notes-sidebar-btn');
-      const tocSidebar = document.getElementById('pdf-toc-sidebar');
-      const tocBtn = document.getElementById('pdf-toc-sidebar-btn');
-      if (!sidebar) return;
-      if (sidebar.classList.contains('open')) {
-        sidebar.classList.remove('open');
-        if (btn) btn.classList.remove('active');
-      } else {
-        if (tocSidebar) {
-          tocSidebar.classList.remove('open');
-          if (tocBtn) tocBtn.classList.remove('active');
-        }
-        sidebar.classList.add('open');
-        if (btn) btn.classList.add('active');
-        renderNotesSidebar();
-      }
-      if (pdfDoc && pdfIsFitWidth && typeof resizeAllPagesForZoom === 'function') {
-        setTimeout(() => resizeAllPagesForZoom(), 180);
-      }
-    }
-
     function generateHighlightId() {
       if (typeof crypto !== 'undefined') {
         if (typeof crypto.randomUUID === 'function') {
@@ -665,27 +260,31 @@
       return `hl_${Date.now()}_${Date.now().toString(36)}`;
     }
 
+    // Seçimi sayfa sayfa çizer; not, seçimin başladığı sayfadaki çizgiye bağlanır
+    function drawSelectionParts(colorHex, colorClass, firstId = generateHighlightId()) {
+      pdfSelectionParts.forEach(({ page, text, coords }, i) => {
+        (pdfHighlights[page] ||= []).push({ id: i === 0 ? firstId : generateHighlightId(), text, colorClass, colorHex, coords });
+        drawPageHighlightsAndNotes(page);
+      });
+    }
+
     // Apply Highlighter action
     function applyHighlight(colorHex, colorClass) {
-      if (!activeWorkspaceBook || !pdfSelectedText || pdfSelectionRanges.length === 0) return;
+      if (!activeWorkspaceBook || !pdfSelectedText || pdfSelectionParts.length === 0) return;
 
-      const hlId = generateHighlightId();
-      
-      if (!pdfHighlights[pdfPageNum]) {
-        pdfHighlights[pdfPageNum] = [];
+      const drawn = getTouchedHighlight();
+      if (drawn) {
+        const { page } = pdfTouchedHighlight;
+        Object.assign(drawn, { colorHex, colorClass });
+        saveAnnotations();
+        drawPageHighlightsAndNotes(page);
+        renderNotesSidebar();
+        hideFloatingBar();
+        return;
       }
 
-      pdfHighlights[pdfPageNum].push({
-        id: hlId,
-        text: pdfSelectedText,
-        colorClass: colorClass,
-        colorHex: colorHex,
-        coords: pdfSelectionRanges
-      });
-
-      // Save and Draw immediately
+      drawSelectionParts(colorHex, colorClass);
       saveAnnotations();
-      drawPageHighlightsAndNotes(pdfPageNum);
       renderNotesSidebar();
       clearSelection();
     }
@@ -694,12 +293,12 @@
     function _presentPdfNoteModal(triggerEl) {
       const noteModal = document.getElementById('pdf-note-modal');
       if (!noteModal) return;
-      noteModal._sourceTriggerEl = triggerEl || document.activeElement || null;
-      const modalBox = noteModal.querySelector('.modal');
-      if (modalBox) {
-        modalBox.style.setProperty('--modal-origin-x', 'center');
-        modalBox.style.setProperty('--modal-origin-y', 'center');
+      // Seçim çubuğu pencereyle birlikte kapanır; odak sayfaya döner ki tuşlar çalışmaya devam etsin
+      if (document.activeElement?.closest('#pdf-floating-bar')) {
+        triggerEl = document.getElementById('pdf-canvas-container');
+        triggerEl.focus({ preventScroll: true });
       }
+      noteModal._sourceTriggerEl = triggerEl || document.activeElement || null;
       noteModal.classList.remove('closing', 'm-exit');
       document.body.classList.add('modal-open');
       if (window.Motion && typeof window.Motion.enter === 'function') {
@@ -708,35 +307,44 @@
         noteModal.classList.add('open');
       }
       if (typeof activateModalFocus === 'function') activateModalFocus(noteModal);
+      hideFloatingBar();
+      rememberFields(noteModal);
     }
 
     function openNoteModalForSelection() {
       if (!pdfSelectedText) return;
+      const drawn = getTouchedHighlight();
+      if (drawn) {
+        editExistingNote(drawn.id, drawn.text, pdfNotes[drawn.id] || '', pdfTouchedHighlight.page);
+        return;
+      }
       const triggerEl = document.activeElement instanceof HTMLElement ? document.activeElement : null;
 
       pdfActiveHighlightIdForNote = generateHighlightId();
 
       // Default to yellow for new selections
-      selectModalNoteColor('#e8dca0', 'yellow');
+      selectModalNoteColor('#f3dc92', 'yellow');
 
       // Populate previews
-      document.getElementById('pdf-selected-text-preview').textContent = `"${pdfSelectedText}"`;
+      document.getElementById('pdf-selected-text-preview').textContent = pdfSelectedText;
       document.getElementById('pdf-note-textarea').value = "";
 
       _presentPdfNoteModal(triggerEl);
     }
 
-    function closePdfNoteModalDirect() {
+    async function closePdfNoteModalDirect() {
+      if (await mayDropTyped(document.getElementById('pdf-note-modal'))) dismissPdfNoteModal();
+    }
+
+    function dismissPdfNoteModal() {
+      // Pencere solarken yeni bir yere basılabilir; eski seçim o yüzden hemen bırakılır
+      pdfActiveHighlightIdForNote = null;
+      clearSelection();
       if (typeof window.closeModalWithAnimation === 'function') {
-        window.closeModalWithAnimation('pdf-note-modal', () => {
-          pdfActiveHighlightIdForNote = null;
-          clearSelection();
-        });
+        window.closeModalWithAnimation('pdf-note-modal');
       } else {
         document.getElementById('pdf-note-modal')?.classList.remove('open');
         document.body.classList.remove('modal-open');
-        pdfActiveHighlightIdForNote = null;
-        clearSelection();
       }
     }
 
@@ -755,7 +363,7 @@
       let existingHighlight = pdfHighlights[pdfPageNum].find(h => h.id === pdfActiveHighlightIdForNote);
 
       if (!noteText && !existingHighlight) {
-        closePdfNoteModalDirect();
+        dismissPdfNoteModal();
         return;
       }
 
@@ -765,13 +373,7 @@
         existingHighlight.colorHex = pdfActiveNoteColorHex;
       } else {
         // Create new highlight automatically if applying note from selection
-        pdfHighlights[pdfPageNum].push({
-          id: pdfActiveHighlightIdForNote,
-          text: pdfSelectedText,
-          colorClass: pdfActiveNoteColorClass,
-          colorHex: pdfActiveNoteColorHex,
-          coords: pdfSelectionRanges
-        });
+        drawSelectionParts(pdfActiveNoteColorHex, pdfActiveNoteColorClass, pdfActiveHighlightIdForNote);
       }
 
       // Store note text mapped to highlight (or remove if emptied)
@@ -785,7 +387,7 @@
       saveAnnotations();
       drawPageHighlightsAndNotes(pdfPageNum);
       renderNotesSidebar();
-      closePdfNoteModalDirect();
+      dismissPdfNoteModal();
     }
 
     // Persist to local storage and sync to backend DB
@@ -808,7 +410,7 @@
             sayfa_no: pNum,
             secilen_metin: hl.text || '',
             not_metni: pdfNotes[hl.id] || '',
-            renk_hex: hl.colorHex || '#e8dca0',
+            renk_hex: hl.colorHex || '#f3dc92',
             renk_sinif: hl.colorClass || 'yellow',
             koordinatlar: JSON.stringify(hl.coords || [])
           });
@@ -822,6 +424,66 @@
       }).catch(err => console.warn("Not senkronizasyonu hatası:", err));
     }
 
+    // EPUB ve TXT'de satırlar yazı boyuna, sayfa genişliğine ve cihaza göre kayar. Çizginin yeri bu yüzden
+    // saklanan koordinattan değil, çizilen cümle sayfada aranarak bulunur; koordinat yalnızca aynı cümle
+    // birden çok yerde geçiyorsa hangisi olduğunu seçer.
+    function findQuoteInPage(sheet, quote, nearTop) {
+      const wanted = (quote || '').replace(/[\s\u00AD]+/g, '');
+      if (!wanted) return null;
+      const places = [];
+      let text = '';
+      const walker = document.createTreeWalker(sheet, NodeFilter.SHOW_TEXT);
+      while (walker.nextNode()) {
+        const node = walker.currentNode;
+        for (let i = 0; i < node.data.length; i++) {
+          if (/[\s\u00AD]/.test(node.data[i])) continue;
+          text += node.data[i];
+          places.push([node, i]);
+        }
+      }
+      let best = -1;
+      for (let at = text.indexOf(wanted); at >= 0; at = text.indexOf(wanted, at + 1)) {
+        if (best < 0 || Math.abs(at / text.length - nearTop) < Math.abs(best / text.length - nearTop)) best = at;
+      }
+      if (best < 0) return null;
+      const range = document.createRange();
+      const last = places[best + wanted.length - 1];
+      range.setStart(...places[best]);
+      range.setEnd(last[0], last[1] + 1);
+      return range;
+    }
+
+    // Sayfa yeniden dizilince (yazı boyu, iki sayfa, pencere, telefon) çizgiler ve arama işaretleri de yerine oturur
+    const docPageSizes = new WeakMap();
+    const docPageObserver = new ResizeObserver(entries => {
+      entries.forEach(({ target }) => {
+        const size = `${target.offsetWidth}x${target.offsetHeight}`;
+        if (!target.isConnected || !target.offsetWidth || docPageSizes.get(target) === size) return;
+        docPageSizes.set(target, size);
+        const pageNum = Number(target.id.replace('pdf-page-wrapper-', ''));
+        drawPageHighlightsAndNotes(pageNum);
+        drawPageSearchHighlights(pageNum);
+      });
+    });
+
+    function watchDocPage(wrapper) {
+      if (!wrapper.querySelector('.doc-reader-sheet')) return false;
+      docPageSizes.set(wrapper, `${wrapper.offsetWidth}x${wrapper.offsetHeight}`);
+      docPageObserver.observe(wrapper);
+      return true;
+    }
+
+    function placeHighlightsOnText(pageNum) {
+      const wrapper = document.getElementById(`pdf-page-wrapper-${pageNum}`);
+      if (!wrapper || !watchDocPage(wrapper)) return;
+      const sheet = wrapper.querySelector('.doc-reader-sheet');
+      pdfHighlights[pageNum].forEach(hl => {
+        const range = findQuoteInPage(sheet, hl.text, hl.coords[0]?.top || 0);
+        const coords = range ? getSelectionCoordsRelativeToPage(range, wrapper) : [];
+        if (coords.length > 0) hl.coords = coords;
+      });
+    }
+
     // Render Highlights & Notes overlays absolute coords relative to wrapper width/height
     function drawPageHighlightsAndNotes(pageNum) {
       const highlightLayer = document.getElementById(`pdf-highlight-layer-${pageNum}`);
@@ -829,6 +491,7 @@
       highlightLayer.innerHTML = "";
 
       const pageHls = pdfHighlights[pageNum] || [];
+      if (pageHls.length > 0) placeHighlightsOnText(pageNum);
       pageHls.forEach(function(hl) {
         // Draw highlight overlay divs
         hl.coords.forEach(function(coord) {
@@ -847,8 +510,6 @@
           const firstCoord = hl.coords[0];
           const pin = document.createElement('div');
           pin.className = 'sticky-note-marker';
-          pin.innerHTML = '<i class="fas fa-sticky-note"></i>';
-          pin.style.left = "8px"; // place neatly in left margin
           pin.style.top = (firstCoord.top * 100) + "%";
           pin.title = pdfNotes[hl.id];
           pin.onclick = function() {
@@ -870,11 +531,11 @@
       if (pdfHighlights[pageNum]) {
         hl = pdfHighlights[pageNum].find(h => h.id === hlId);
       }
-      const activeColorHex = hl ? hl.colorHex : '#e8dca0';
+      const activeColorHex = hl ? hl.colorHex : '#f3dc92';
       const activeColorClass = hl ? hl.colorClass : 'yellow';
       selectModalNoteColor(activeColorHex, activeColorClass);
 
-      document.getElementById('pdf-selected-text-preview').textContent = `"${quote}"`;
+      document.getElementById('pdf-selected-text-preview').textContent = quote;
       document.getElementById('pdf-note-textarea').value = currentNote;
       _presentPdfNoteModal(triggerEl);
     }
@@ -901,21 +562,13 @@
             jumpToHighlight(pNum, hl.id);
           };
 
-          let noteHtml = "";
-          if (hasNote) {
-            noteHtml = `<div class="pdf-note-item-text"><i class="fas fa-comment-dots" style="color: var(--accent); margin-right: 0.3rem;"></i> ${esc(pdfNotes[hl.id])}</div>`;
-          }
-
           div.innerHTML = `
-            <div class="pdf-note-item-meta">
-              <span class="pdf-note-item-page">Sayfa ${pNum}</span>
-              <span style="font-size: 0.65rem; opacity: 0.7;">${hasNote ? 'Notlu' : 'İşaretleme'}</span>
-            </div>
-            <div class="pdf-note-item-quote ${hl.colorClass}">${esc(hl.text)}</div>
-            ${noteHtml}
-            <div class="pdf-note-item-actions">
-              <button class="pdf-note-item-btn btn-edit-note" title="Notu / Alıntıyı Düzenle"><i class="fas fa-edit"></i></button>
-              <button class="pdf-note-item-btn delete btn-delete-note" title="Sil"><i class="fas fa-trash-alt"></i></button>
+            <span class="note-page">Sayfa ${pNum}</span>
+            <blockquote class="note-quote ${hl.colorClass}">${esc(hl.text)}</blockquote>
+            ${hasNote ? `<p class="note-text">${esc(pdfNotes[hl.id])}</p>` : ''}
+            <div class="note-actions">
+              <button type="button" class="btn-edit-note">${hasNote ? 'Notu düzenle' : 'Not ekle'}</button>
+              <button type="button" class="btn-delete-note">Sil</button>
             </div>
           `;
           const editBtn = div.querySelector('.btn-edit-note');
@@ -937,7 +590,7 @@
       });
 
       if (totalCount === 0) {
-        list.innerHTML = `<div class="pdf-notes-empty">Bu kitapta henüz hiç işaretleme yapmadınız. Sayfa üzerinde metin seçerek fosforlu kalemle çizebilir veya not alabilirsiniz.</div>`;
+        list.innerHTML = `<p class="pdf-notes-empty">Okurken bir cümleyi seçince altını çizebilir ya da not ekleyebilirsin. Hepsi burada toplanır.</p>`;
       }
     }
 
@@ -951,8 +604,7 @@
       drawPageHighlightsAndNotes(pageNum);
 
       if (isMobileReaderViewport()) {
-        document.getElementById('pdf-notes-sidebar')?.classList.remove('open');
-        document.getElementById('pdf-notes-sidebar-btn')?.classList.remove('active');
+        setReaderSide(null);
       }
 
       requestAnimationFrame(() => {
@@ -967,7 +619,9 @@
     // Delete Highlight and associated Note
     function deleteHighlight(pageNum, hlId) {
       if (!pdfHighlights[pageNum]) return;
-      
+      const bookHash = activeWorkspaceBook?.hash;
+      const removed = pdfHighlights[pageNum].find(h => h.id === hlId);
+      const removedNote = pdfNotes[hlId];
       // Filter out
       pdfHighlights[pageNum] = pdfHighlights[pageNum].filter(h => h.id !== hlId);
       if (pdfHighlights[pageNum].length === 0) {
@@ -994,23 +648,48 @@
 
       drawPageHighlightsAndNotes(pageNum);
       renderNotesSidebar();
+      if (!removed) return;
+      showToast(removedNote ? 'Not silindi.' : 'Çizgi silindi.', 'info', 7000, {
+        label: 'Geri al',
+        run: () => {
+          if (activeWorkspaceBook?.hash !== bookHash) return;
+          (pdfHighlights[pageNum] ||= []).push(removed);
+          if (removedNote) pdfNotes[hlId] = removedNote;
+          saveAnnotations();
+          drawPageHighlightsAndNotes(pageNum);
+          renderNotesSidebar();
+        }
+      });
     }
 
     document.addEventListener('keydown', (e) => {
       const workspaceReader = document.getElementById('workspace-reader');
       const isReaderActive = workspaceReader && (workspaceReader.classList.contains('active') || workspaceReader.classList.contains('open'));
 
-      if (!isReaderActive) return;
+      if (!isReaderActive || window.isWindowOverReader?.()) return;
 
       if ((e.ctrlKey || e.metaKey) && (e.key === 'f' || e.key === 'F')) {
         e.preventDefault();
         togglePdfSearch(true);
         return;
       }
+      if ((e.ctrlKey || e.metaKey) && ['+', '=', '-', '0'].includes(e.key)) {
+        e.preventDefault();
+        if (e.key === '-') pdfZoomOut();
+        else if (e.key === '0') pdfZoomReset();
+        else pdfZoomIn();
+        return;
+      }
 
       // Guard against typing inside input, textarea or contenteditable
       const activeEl = document.activeElement;
       if (activeEl && (activeEl.tagName === 'INPUT' || activeEl.tagName === 'TEXTAREA' || activeEl.isContentEditable)) {
+        return;
+      }
+
+      if (e.key === '?') {
+        e.preventDefault();
+        openShortcutsModal();
         return;
       }
 
@@ -1050,64 +729,33 @@
       }
     });
 
-    function toggleWorkspaceExportMenu() {
-      const menu = document.getElementById('workspace-export-menu');
-      if (!menu) return;
-      menu.style.display = menu.style.display === 'block' ? 'none' : 'block';
-    }
-    window.toggleWorkspaceExportMenu = toggleWorkspaceExportMenu;
-
     function exportCurrentWorkspaceBook(format) {
       if (!activeWorkspaceBook?.hash) {
         if (typeof showToast === 'function') showToast('Dışa aktarılacak aktif kitap bulunamadı.', 'error');
         return;
       }
-      const menu = document.getElementById('workspace-export-menu');
-      if (menu) menu.style.display = 'none';
+      closeReaderPops();
       window.open(`/api/books/${activeWorkspaceBook.hash}/export/${format}`, '_blank');
     }
     window.exportCurrentWorkspaceBook = exportCurrentWorkspaceBook;
 
-    document.addEventListener('click', (e) => {
-      const wrap = document.querySelector('.workspace-export-wrapper');
-      const menu = document.getElementById('workspace-export-menu');
-      if (menu && wrap && !wrap.contains(e.target)) {
-        menu.style.display = 'none';
-      }
-    });
-
-    // Dynamic Connection Status Monitor
     function updateConnectionStatus() {
-      const badge = document.getElementById('workspace-status-badge');
-      if (!badge) return;
-
-      if (navigator.onLine) {
-        badge.classList.remove('offline');
-        badge.innerHTML = '<i class="fas fa-robot"></i> <span id="workspace-status-text">AI Asistan Bağlı</span>';
-      } else {
-        badge.classList.add('offline');
-        badge.innerHTML = '<i class="fas fa-triangle-exclamation"></i> <span id="workspace-status-text">Bağlantı Yok</span>';
-      }
+      const note = document.getElementById('ask-offline');
+      if (note) note.hidden = navigator.onLine;
     }
-
     window.addEventListener('online', updateConnectionStatus);
     window.addEventListener('offline', updateConnectionStatus);
     document.addEventListener('DOMContentLoaded', updateConnectionStatus);
-
 
     async function openHandoffModal() {
       if (!activeWorkspaceBook) return;
       const modal = document.getElementById('handoff-modal');
       const qrContainer = document.getElementById('handoff-qr-container');
       const urlText = document.getElementById('handoff-url-text');
-      const timerEl = document.getElementById('handoff-timer');
       if (!modal || !qrContainer) return;
 
-      modal.classList.remove('closing');
-      modal.classList.add('open');
-      document.body.classList.add('modal-open');
-      if (typeof activateModalFocus === 'function') activateModalFocus(modal);
-      qrContainer.innerHTML = '<div style="padding:3rem 1rem; color:#888;"><i class="fas fa-spinner fa-spin"></i> QR Kod Üretiliyor...</div>';
+      openWindow('handoff-modal');
+      qrContainer.innerHTML = '';
       if (urlText) urlText.textContent = '';
 
       try {
@@ -1121,16 +769,16 @@
         });
 
         if (!res.ok) {
-          qrContainer.innerHTML = '<div style="color:var(--accent); padding:2rem 1rem;">QR kod üretilemedi.</div>';
+          qrContainer.innerHTML = '<p class="field-error">Kod hazırlanamadı. Pencereyi kapatıp yeniden dene.</p>';
           return;
         }
 
         const data = await res.json();
         qrContainer.innerHTML = data.qr_svg;
-        if (urlText) urlText.innerHTML = `Bağlantı: <a href="${data.url}" target="_blank" style="color:var(--accent); text-decoration:none;">${data.url}</a>`;
-        if (timerEl) timerEl.textContent = 'Aynı yerel ağdaki (Wi-Fi) telefonunuzla okutarak anında okumaya devam edin.';
+        if (urlText) urlText.innerHTML = `Kamera açmıyorsa bu adresi yaz: <a href="${esc(data.url)}" target="_blank" rel="noopener">${esc(data.url)}</a>`;
       } catch (err) {
-        qrContainer.innerHTML = `<div style="color:var(--accent); padding:2rem 1rem;">Hata: ${esc(String(err))}</div>`;
+        console.error('Kod hazırlanamadı:', err);
+        qrContainer.innerHTML = '<p class="field-error">Kod hazırlanamadı: sunucuya ulaşılamıyor.</p>';
       }
     }
     window.openHandoffModal = openHandoffModal;
@@ -1188,7 +836,6 @@
 
     window.openWorkspace = openWorkspace;
     window.closeWorkspace = closeWorkspace;
-    window.toggleNotesSidebar = toggleNotesSidebar;
     window.applyHighlight = applyHighlight;
     window.openNoteModalForSelection = openNoteModalForSelection;
     window.closePdfNoteModal = closePdfNoteModal;
@@ -1197,30 +844,3 @@
     window.deleteHighlight = deleteHighlight;
     window.jumpToHighlight = jumpToHighlight;
     window.editExistingNote = editExistingNote;
-
-    // The toolbar's content varies (scan button, labels, chat width), so it is measured:
-    // first the labels go, then the buttons continue on a second row. None is ever cut off.
-    function fitPdfToolbar() {
-      const viewer = document.getElementById('custom-pdf-viewer');
-      const bar = viewer?.querySelector('.pdf-toolbar');
-      if (!bar?.clientWidth) return;
-      const overflows = () => bar.scrollWidth > bar.clientWidth + 1;
-      bar.classList.remove('is-compact', 'is-wrapped');
-      if (overflows()) bar.classList.add('is-compact');
-      if (overflows()) bar.classList.add('is-wrapped');
-      viewer.style.setProperty('--pdf-toolbar-h', `${bar.offsetHeight}px`);
-    }
-
-    (function watchPdfToolbar() {
-      const bar = document.querySelector('#custom-pdf-viewer .pdf-toolbar');
-      if (!bar || typeof ResizeObserver === 'undefined') return;
-      let frame = 0;
-      const observer = new ResizeObserver(() => {
-        if (frame) return;
-        frame = requestAnimationFrame(() => {
-          frame = 0;
-          fitPdfToolbar();
-        });
-      });
-      [bar, ...bar.querySelectorAll('.pdf-toolbar-group')].forEach(el => observer.observe(el));
-    })();

@@ -4,8 +4,8 @@
 <head>
   <meta charset="UTF-8">
   <meta name="viewport" content="width=device-width, initial-scale=1.0">
-  <meta name="theme-color" content="#f4f1eb" id="theme-color-meta">
-  <title>Giriş Yap — Dijital Kütüphane</title>
+  <meta name="theme-color" content="#f4f0e7" id="theme-color-meta">
+  <title>Giriş, Kütüphanem</title>
   <script>
     (function () {
       try {
@@ -15,367 +15,86 @@
         }
         document.documentElement.dataset.theme = t;
         var meta = document.getElementById('theme-color-meta');
-        if (meta) meta.setAttribute('content', t === 'dark' ? '#161513' : '#f4f1eb');
+        if (meta) meta.setAttribute('content', t === 'dark' ? '#181512' : '#f4f0e7');
       } catch (e) {
         /* LocalStorage may be unavailable in private browsing mode */
       }
     })();
   </script>
   <link rel="icon" type="image/svg+xml" href="/static/favicon.svg">
-  <link rel="stylesheet" href="{{ url_for('static', path='/vendor/fonts/fonts.css') }}?v=2026123003">
-  <link rel="stylesheet" href="{{ url_for('static', path='/vendor/fontawesome/css/all.min.css') }}?v=2026123003">
-  <style>@layer a11y, legacy, tokens, design, motion;</style>
-  <link rel="stylesheet" href="{{ url_for('static', path='/css/style.css') }}?v=2026123003">
-  <link rel="stylesheet" href="{{ url_for('static', path='/css/tokens.css') }}?v=2026123003">
-  <link rel="stylesheet" href="{{ url_for('static', path='/css/design.css') }}?v=2026123003">
-  <link rel="stylesheet" href="{{ url_for('static', path='/css/motion.css') }}?v=2026123003">
+  <link rel="stylesheet" href="{{ url_for('static', path='/vendor/fonts/fonts.css') }}?v={{ surum }}">
+  <link rel="stylesheet" href="{{ url_for('static', path='/css/tokens.css') }}?v={{ surum }}">
   <style>
-    @keyframes loginReveal {
-      from {
-        opacity: 0;
-        transform: translateY(10px);
-      }
-      to {
-        opacity: 1;
-        transform: translateY(0);
-      }
-    }
+    * { box-sizing: border-box; }
 
     body {
-      min-height: 100vh;
-      display: flex;
-      flex-direction: column;
-      justify-content: center;
-      align-items: center;
-      padding: var(--sp-6) var(--sp-4);
-      background-color: var(--paper);
+      min-height: 100dvh;
+      margin: 0;
+      padding: max(24px, 17dvh) 20px 40px;
+      background: var(--paper);
       color: var(--ink);
-      font-family: var(--font-ui);
-      position: relative;
-      box-sizing: border-box;
-      transition: opacity var(--t-ui) var(--ease-editorial);
+      font: 400 16px/1.45 var(--font-ui);
+      -webkit-font-smoothing: antialiased;
     }
 
-    .login-topbar {
-      position: absolute;
-      top: var(--sp-6);
-      left: var(--sp-6);
-      right: var(--sp-6);
-      display: flex;
-      align-items: center;
-      justify-content: space-between;
-      animation: loginReveal 420ms var(--ease-editorial) both;
-    }
+    main { width: 100%; max-width: 340px; margin: 0 auto; }
 
-    .login-brand-top {
-      display: flex;
-      flex-direction: column;
-    }
+    h1 { margin: 0 0 28px; font: italic 400 62px/1.05 var(--font-display); letter-spacing: -0.015em; }
+    svg { fill: none; stroke: currentColor; stroke-width: 1.7; stroke-linecap: round; stroke-linejoin: round; }
+    label { display: block; margin-bottom: 6px; font-size: 15px; font-weight: 600; }
+    .password { position: relative; }
 
-    .login-brand-sub {
-      font-family: var(--font-mono);
-      font-size: 0.6875rem;
-      letter-spacing: 0.12em;
-      text-transform: uppercase;
-      color: var(--muted);
-    }
-
-    .login-brand-title {
-      font-family: var(--font-serif);
-      font-size: 1.15rem;
-      color: var(--ink);
-    }
-
-    .theme-toggle-btn {
-      width: 36px;
-      height: 36px;
-      border-radius: var(--r-sm);
-      border: 1px solid var(--line);
-      background: var(--surface);
-      color: var(--muted);
-      cursor: pointer;
-      display: flex;
-      align-items: center;
-      justify-content: center;
-      font-size: 0.95rem;
-      transition: color var(--t-micro) var(--ease-out),
-                  border-color var(--t-micro) var(--ease-out),
-                  background-color var(--t-micro) var(--ease-out),
-                  transform var(--t-micro) var(--ease-spring-gentle);
-    }
-
-    .theme-toggle-btn:hover {
-      border-color: var(--line-strong);
-      color: var(--ink);
-      background: var(--paper-dark);
-      transform: translateY(-1px);
-    }
-
-    .theme-toggle-btn:active {
-      transform: scale(0.95);
-    }
-
-    .login-container {
+    input {
       width: 100%;
-      max-width: 380px;
-      margin: 0 auto;
-      text-align: left;
-    }
-
-    .login-title {
-      font-family: var(--font-serif);
-      font-size: clamp(2.4rem, 6vw, 3.4rem);
-      font-weight: 400;
+      height: 46px;
+      padding: 0 48px 0 13px;
+      border: 1px solid var(--line-strong);
+      border-radius: 8px;
+      background: var(--raised);
       color: var(--ink);
-      letter-spacing: -0.02em;
-      line-height: 1.05;
-      margin: 0 0 var(--sp-3) 0;
-      text-wrap: balance;
-      animation: loginReveal 460ms var(--ease-editorial) 60ms both;
+      font: inherit;
+      font-size: 17px;
     }
+    input[aria-invalid="true"] { border-color: var(--danger); }
 
-    .login-desc {
-      font-family: var(--font-ui);
-      font-size: 0.9375rem;
-      color: var(--muted);
-      line-height: 1.55;
-      margin: 0 0 var(--sp-6) 0;
-      text-wrap: pretty;
-      animation: loginReveal 460ms var(--ease-editorial) 120ms both;
+    button { border: 0; color: var(--ink); font: inherit; cursor: pointer; }
+    :is(input, button):focus-visible { outline: 2px solid var(--accent); outline-offset: 2px; }
+    input:focus-visible { outline-offset: -1px; }
+    #show-password { position: absolute; top: 4px; right: 4px; display: grid; place-items: center; width: 38px; height: 38px; padding: 0; border-radius: 6px; background: none; color: var(--muted); }
+    #show-password[aria-pressed="true"] { color: var(--accent); }
+    #submit-btn { width: 100%; height: 46px; margin-top: 12px; border-radius: 8px; background: var(--btn); color: var(--on-btn); font-weight: 500; transition: background-color 0.12s ease; }
+    #submit-btn:disabled { opacity: 0.55; cursor: default; }
+    @media (hover: hover) {
+      #show-password:hover { background: var(--accent-glow); }
+      #submit-btn:not(:disabled):hover { background: var(--btn-hover); }
     }
-
-    .login-form {
-      display: flex;
-      flex-direction: column;
-      gap: var(--sp-4);
-      animation: loginReveal 480ms var(--ease-editorial) 180ms both;
-    }
-
-    .input-wrapper {
-      position: relative;
-      display: flex;
-      align-items: center;
-    }
-
-    .login-input {
-      width: 100%;
-      height: 44px;
-      padding: 0 2.8rem 0 var(--sp-4);
-      font-family: var(--font-ui);
-      font-size: 0.9375rem;
-      color: var(--ink);
-      background: var(--surface);
-      border: 1px solid var(--line);
-      border-radius: var(--r-sm);
-      box-sizing: border-box;
-      outline: none;
-      transition: border-color var(--t-micro) var(--ease-out),
-                  box-shadow var(--t-micro) var(--ease-out),
-                  background-color var(--t-micro) var(--ease-out);
-    }
-
-    .login-input:focus {
-      border-color: var(--accent);
-      box-shadow: 0 0 0 3px var(--border-focus);
-    }
-
-    @keyframes inputMicroShake {
-      0%, 100% { transform: translateX(0); }
-      25% { transform: translateX(-3px); }
-      75% { transform: translateX(3px); }
-    }
-
-    .login-input.input-error {
-      border-color: var(--danger);
-      animation: inputMicroShake 200ms var(--ease-out) 2;
-    }
-
-    .toggle-pwd-btn {
-      position: absolute;
-      right: var(--sp-3);
-      background: none;
-      border: none;
-      color: var(--muted);
-      cursor: pointer;
-      font-size: 0.9rem;
-      padding: 4px;
-      display: flex;
-      align-items: center;
-      justify-content: center;
-      transition: color var(--t-micro) var(--ease-out),
-                  transform var(--t-micro) var(--ease-spring-gentle);
-    }
-
-    .toggle-pwd-btn:hover {
-      color: var(--ink);
-    }
-
-    .toggle-pwd-btn:active {
-      transform: scale(0.92);
-    }
-
-    #submit-btn {
-      transition: transform var(--t-micro) var(--ease-spring-gentle),
-                  background-color var(--t-micro) var(--ease-out),
-                  opacity var(--t-micro) var(--ease-out);
-    }
-
-    #submit-btn:active:not(:disabled) {
-      transform: scale(0.985);
-    }
-
-    .login-footer-note {
-      margin-top: var(--sp-6);
-      font-family: var(--font-mono);
-      font-size: 0.6875rem;
-      color: var(--muted);
-      letter-spacing: 0.04em;
-      animation: loginReveal 480ms var(--ease-editorial) 240ms both;
-    }
-
-    @media (prefers-reduced-motion: reduce) {
-      .login-topbar,
-      .login-title,
-      .login-desc,
-      .login-form,
-      .login-footer-note,
-      .login-input.input-error {
-        animation: none !important;
-      }
-      .theme-toggle-btn,
-      .toggle-pwd-btn,
-      #submit-btn {
-        transition: none !important;
-      }
-    }
+    #msg { min-height: 44px; margin: 12px 0 0; color: var(--danger); text-wrap: pretty; }
   </style>
 </head>
 
 <body>
-  <div class="login-topbar">
-    <div class="login-brand-top">
-      <span class="login-brand-sub">DİJİTAL KOLEKSİYON</span>
-      <span class="login-brand-title">Kütüphanem</span>
-    </div>
-    <button class="theme-toggle-btn" id="theme-toggle" onclick="toggleTheme()" title="Aydınlık / Karanlık Mod" aria-label="Aydınlık veya Karanlık Mod">
-      <i class="fas fa-moon"></i>
-    </button>
-  </div>
-
-  <div class="login-container">
-    <h1 class="login-title">Kütüphanem</h1>
-    <p class="login-desc">Kişisel dijital arşivinize erişmek için lütfen şifrenizi girin.</p>
-
-    <form class="login-form" id="login-form" onsubmit="handleLogin(event)">
-      <div class="field-group">
-        <label class="field-label" for="password">Giriş Şifresi</label>
-        <div class="input-wrapper">
-          <input type="password" id="password" name="password" class="login-input" placeholder="Şifrenizi yazın..." autocomplete="current-password" autofocus required>
-          <button type="button" class="toggle-pwd-btn" onclick="togglePasswordVisibility()" title="Şifreyi Göster/Gizle" aria-label="Şifreyi Göster veya Gizle">
-            <i class="fas fa-eye" id="pwd-icon"></i>
-          </button>
-        </div>
+  <main>
+    <h1>Kütüphanem</h1>
+    <form id="login-form" onsubmit="handleLogin(event)">
+      <label for="password">Şifre</label>
+      <div class="password">
+        <input type="password" id="password" name="password" autocomplete="current-password" aria-describedby="msg" autofocus required>
+        <button type="button" id="show-password" onclick="togglePasswordVisibility()" aria-label="Şifreyi göster" aria-pressed="false" title="Şifreyi göster"><svg aria-hidden="true" width="22" height="22" viewBox="0 0 24 24"><path d="M2.500 12S6 5.500 12 5.500 21.500 12 21.500 12 18 18.500 12 18.500 2.500 12 2.500 12z"/><circle cx="12" cy="12" r="3"/></svg></button>
       </div>
-
-      <button type="submit" class="btn btn--primary btn--lg" id="submit-btn" style="width: 100%;">
-        <span>Giriş Yap</span>
-        <i class="fas fa-arrow-right"></i>
-      </button>
-
-      <div class="callout callout--danger" id="msg-box" style="display: none; margin-top: var(--sp-2);">
-        <i class="fas fa-exclamation-circle" id="msg-icon"></i>
-        <span id="msg-text"></span>
-      </div>
+      <button type="submit" id="submit-btn">Gir</button>
+      <p id="msg" role="alert"></p>
     </form>
-
-    <p class="login-footer-note">Dijital Kütüphane &bull; Güvenli Oturum</p>
-  </div>
-
+  </main>
   <script>
-    // Tema Yönetimi
-    function updateThemeMeta(theme) {
-      const color = theme === 'dark' ? '#161513' : '#f4f1eb';
-      let meta = document.querySelector('meta[name="theme-color"]:not([media])');
-      if (!meta) meta = document.querySelector('meta[name="theme-color"]');
-      if (meta) {
-        meta.setAttribute('content', color);
-        if (meta.hasAttribute('media')) meta.removeAttribute('media');
-      }
-    }
-
-    function applyTheme(theme) {
-      document.documentElement.dataset.theme = theme;
-      const icon = document.querySelector('#theme-toggle i');
-      if (icon) {
-        icon.className = theme === 'dark' ? 'fas fa-sun' : 'fas fa-moon';
-      }
-      updateThemeMeta(theme);
-    }
-
-    function toggleTheme() {
-      const current = document.documentElement.dataset.theme === 'dark' ? 'dark' : 'light';
-      const next = current === 'dark' ? 'light' : 'dark';
-      const apply = () => {
-        try {
-          localStorage.setItem('kutuphane-theme', next);
-          localStorage.setItem('theme', next);
-        } catch (_e) {
-          /* Storage unavailable */
-        }
-        applyTheme(next);
-      };
-      if (!document.startViewTransition || window.matchMedia('(prefers-reduced-motion: reduce)').matches) {
-        apply();
-        return;
-      }
-      document.startViewTransition(apply);
-    }
-
-    // Başlangıç teması & BFCache geri dönüş onarımı
-    (function () {
-      let savedTheme = document.documentElement.dataset.theme;
-      try {
-        savedTheme = localStorage.getItem('kutuphane-theme') || localStorage.getItem('theme') || savedTheme;
-      } catch (_e) {
-        /* Storage unavailable */
-      }
-      if (!savedTheme) {
-        savedTheme = (window.matchMedia && window.matchMedia('(prefers-color-scheme: dark)').matches) ? 'dark' : 'light';
-      }
-      applyTheme(savedTheme);
-    })();
-
-    window.addEventListener('pageshow', () => {
-      document.body.style.opacity = '1';
-    });
-
-    // Şifre Göster / Gizle
     function togglePasswordVisibility() {
-      const pwdInput = document.getElementById('password');
-      const pwdIcon = document.getElementById('pwd-icon');
-      if (pwdInput.type === 'password') {
-        pwdInput.type = 'text';
-        pwdIcon.className = 'fas fa-eye-slash';
-      } else {
-        pwdInput.type = 'password';
-        pwdIcon.className = 'fas fa-eye';
-      }
+      const input = document.getElementById('password');
+      const hidden = input.type === 'password';
+      input.type = hidden ? 'text' : 'password';
+      document.getElementById('show-password').setAttribute('aria-pressed', String(hidden));
     }
 
-    // Mesaj Kutusu
-    function showMessage(text, type = 'error') {
-      const box = document.getElementById('msg-box');
-      const msgText = document.getElementById('msg-text');
-      const msgIcon = document.getElementById('msg-icon');
-      box.className = type === 'warning' ? 'callout callout--warn' : 'callout callout--danger';
-      msgText.textContent = text;
-      msgIcon.className = type === 'warning' ? 'fas fa-shield-alt' : 'fas fa-exclamation-circle';
-      box.style.display = 'flex';
-    }
-
-    function hideMessage() {
-      const box = document.getElementById('msg-box');
-      box.style.display = 'none';
+    function showMessage(text) {
+      document.getElementById('msg').textContent = text;
     }
 
     let lockCountdownTimer = null;
@@ -385,7 +104,7 @@
       submitBtn.disabled = true;
 
       clearInterval(lockCountdownTimer);
-      showMessage(`Çok fazla hatalı deneme yapıldı. Lütfen ${remaining} saniye bekleyin.`, 'warning');
+      showMessage(`Çok fazla yanlış deneme oldu. ${remaining} saniye sonra yeniden deneyebilirsin.`);
 
       lockCountdownTimer = setInterval(() => {
         remaining--;
@@ -393,10 +112,10 @@
           clearInterval(lockCountdownTimer);
           lockCountdownTimer = null;
           submitBtn.disabled = false;
-          submitBtn.innerHTML = '<span>Giriş Yap</span><i class="fas fa-arrow-right"></i>';
-          hideMessage();
+          submitBtn.textContent = 'Gir';
+          showMessage('');
         } else {
-          showMessage(`Çok fazla hatalı deneme yapıldı. Lütfen ${remaining} saniye bekleyin.`, 'warning');
+          showMessage(`Çok fazla yanlış deneme oldu. ${remaining} saniye sonra yeniden deneyebilirsin.`);
         }
       }, 1000);
     }
@@ -425,14 +144,15 @@
     // Giriş Gönderme
     async function handleLogin(e) {
       e.preventDefault();
-      hideMessage();
+      showMessage('');
 
       const pwdInput = document.getElementById('password');
       const submitBtn = document.getElementById('submit-btn');
       const password = pwdInput.value;
+      pwdInput.removeAttribute('aria-invalid');
 
       submitBtn.disabled = true;
-      submitBtn.innerHTML = '<i class="fas fa-spinner fa-spin"></i> Giriş yapılıyor...';
+      submitBtn.textContent = 'Giriliyor…';
 
       try {
         const res = await fetch('/api/auth/login', {
@@ -442,21 +162,13 @@
         });
 
         if (res.ok) {
-          // Başarılı giriş: Sayfayı yumuşakça soluklaştırarak yönlendir
-          document.body.style.transition = 'opacity var(--t-ui) var(--ease-out)';
-          document.body.style.opacity = '0';
-          setTimeout(() => {
-            const params = new URLSearchParams(window.location.search);
-            const rawNext = params.get('next');
-            const nextUrl = (rawNext && rawNext.startsWith('/') && !rawNext.startsWith('//')) ? rawNext : '/';
-            window.location.href = nextUrl;
-          }, 280);
+          const rawNext = new URLSearchParams(window.location.search).get('next');
+          const inApp = rawNext && rawNext.startsWith('/') && !/^\/[\\/]/.test(rawNext);
+          window.location.href = inApp ? rawNext : '/';
           return;
         }
 
         const data = await res.json().catch(() => ({}));
-        pwdInput.classList.add('input-error');
-        setTimeout(() => pwdInput.classList.remove('input-error'), 450);
 
         if (res.status === 429) {
           const detail = String(data.detail || '');
@@ -468,18 +180,19 @@
           }
           startCountdown(seconds);
         } else if (res.status === 401) {
-          showMessage('Hatalı şifre. Lütfen tekrar deneyin.', 'error');
+          showMessage('Şifre yanlış.');
+          pwdInput.setAttribute('aria-invalid', 'true');
           pwdInput.select();
         } else {
-          showMessage(data.detail || 'Giriş yapılamadı.', 'error');
+          showMessage(data.detail || 'Giriş yapılamadı.');
         }
       } catch (err) {
         console.error('Giriş isteği sırasında hata oluştu:', err);
-        showMessage('Sunucuya bağlanırken bir sorun oluştu.', 'error');
+        showMessage('Bilgisayardaki uygulamaya ulaşılamadı. Açık olduğundan emin ol.');
       } finally {
         if (!lockCountdownTimer) {
           submitBtn.disabled = false;
-          submitBtn.innerHTML = '<span>Giriş Yap</span><i class="fas fa-arrow-right"></i>';
+          submitBtn.textContent = 'Gir';
         }
       }
     }

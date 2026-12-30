@@ -8,6 +8,7 @@
 *.html text eol=lf
 *.css text eol=lf
 *.js text eol=lf
+*.mjs text eol=lf
 *.json text eol=lf
 *.md text eol=lf
 *.png binary
@@ -21,6 +22,7 @@
 *.pfb binary
 *.bcmap binary
 *.webp binary
+*.mp4 binary
 
 # Üçüncü parti yerelleştirilmiş kütüphaneleri GitHub dil istatistiklerinden ve PR farklarından hariç tut
 static/vendor/** linguist-vendored

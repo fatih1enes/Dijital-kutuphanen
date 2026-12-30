@@ -47,7 +47,7 @@ from app.models import (
     BookUpdateRequest,
     SaveProgressRequest,
 )
-from app.pdf import prepare_cover_image
+from app.pdf import prepare_cover_image, render_page_preview
 from app.utils import (
     get_file_hash_from_path,
     is_path_within,
@@ -91,7 +91,7 @@ def _validate_upload_filename(filename: str) -> None:
     ):
         raise HTTPException(
             status_code=400,
-            detail="Önbellek veya türetilmiş metin dosyaları kitap olarak yüklenemez.",
+            detail="Adında iki uzantı var (örneğin “.pdf.txt”). Dosyanın adını düzeltip yeniden ekle.",
         )
 
 
@@ -271,7 +271,7 @@ async def upload_pdf(
         _safe_remove_temp(tmp_path, "Geçersiz dosya temp silme hatası")
         raise HTTPException(
             status_code=400,
-            detail="Geçersiz dosya formatı. Sadece PDF, EPUB ve TXT dosyaları desteklenir.",
+            detail="Bu dosya açılamıyor. Bozuk ya da yarım inmiş olabilir.",
         )
 
     if await db.book_exists(file_hash):
@@ -611,7 +611,7 @@ async def reanalyze_book(
             detail=f"Fiziksel kitap dosyası diskte bulunamadı: {file_path}",
         )
 
-    from app.task_queue import _analyze_pdf_standalone
+    from app.task_queue import AI_FAILED_PREFIX, _analyze_pdf_standalone
 
     try:
         max_pages = cfg.get("max_pages", DEFAULT_MAX_PAGES)
@@ -629,7 +629,7 @@ async def reanalyze_book(
         )
 
         if ai_data.get("kitap_adi") and not str(ai_data.get("ozet", "")).startswith(
-            "Analiz başarısız"
+            AI_FAILED_PREFIX
         ):
             if isinstance(ai_data.get("anahtar_kelimeler"), list):
                 ai_data["anahtar_kelimeler"] = ", ".join(map(str, ai_data["anahtar_kelimeler"]))
@@ -1111,6 +1111,48 @@ async def export_book_data(
             "Content-Disposition": f"attachment; filename*=UTF-8''{safe_name}",
             "Cache-Control": "no-cache",
         },
+    )
+
+
+@router.get(
+    "/books/{file_hash}/page-image/{page_num}",
+    responses={
+        400: {"description": "Yalnızca PDF belgeleri için sayfa görüntüsü döner"},
+        404: {"description": "Kitap, dosya veya sayfa bulunamadı"},
+    },
+)
+async def get_page_image(
+    file_hash: str,
+    page_num: int,
+    request: Request,
+    w: int = 760,
+    db: DatabaseManager = Depends(get_db),
+) -> Response:
+    """Return one PDF page as an image, for showing where the reader left off."""
+    file_hash = validate_file_hash(file_hash)
+    _ensure_authorized(request)
+    row = await db.get_book_path(file_hash)
+    if not row:
+        raise HTTPException(status_code=404, detail=ERR_BOOK_NOT_FOUND)
+    safe_path = os.path.realpath(os.path.abspath(row[0]))
+    if not is_path_within(LIBRARY_ROOT, safe_path) or not os.path.exists(safe_path):
+        raise HTTPException(status_code=404, detail="Dosya diskte bulunamadı.")
+    if not safe_path.lower().endswith(EXT_PDF):
+        raise HTTPException(status_code=400, detail="Sayfa görüntüsü yalnızca PDF belgeleri içindir.")
+
+    try:
+        content = await asyncio.to_thread(
+            render_page_preview, safe_path, page_num, min(1200, max(200, w))
+        )
+    except Exception as exc:
+        log_event("pdf", "WARNING", f"Sayfa görüntüsü çizilemedi: {exc}", file_hash=file_hash)
+        content = None
+    if content is None:
+        raise HTTPException(status_code=404, detail="Sayfa görüntüsü alınamadı.")
+    return Response(
+        content=content,
+        media_type="image/webp",
+        headers={"Cache-Control": "private, max-age=86400"},
     )
 
 

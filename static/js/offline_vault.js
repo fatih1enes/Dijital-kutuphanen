@@ -237,8 +237,8 @@
         if (!badge) {
           badge = document.createElement('span');
           badge.className = 'card-vault-badge';
-          badge.title = 'Çevrimdışı Okuma Kasasında Kayıtlı';
-          badge.innerHTML = '<i class="fas fa-shield-check"></i> Çevrimdışı';
+          badge.title = 'İnternetsiz de açılır';
+          badge.textContent = 'Çevrimdışı';
           cover.appendChild(badge);
         }
       } else if (badge) {
@@ -249,9 +249,8 @@
     const wsBtn = document.getElementById('workspace-vault-btn');
     if (wsBtn && typeof activeWorkspaceBook !== 'undefined' && activeWorkspaceBook?.hash) {
       const vaulted = isBookVaulted(activeWorkspaceBook.hash);
-      wsBtn.classList.toggle('active', vaulted);
       const sp = wsBtn.querySelector('span');
-      if (sp) sp.textContent = vaulted ? 'Kasada Kayıtlı' : 'Çevrimdışı Kaydet';
+      if (sp) sp.textContent = vaulted ? 'Çevrimdışı kopyayı sil' : 'Çevrimdışı kaydet';
     }
   }
 
@@ -260,40 +259,28 @@
       (typeof activeWorkspaceBook !== 'undefined' && activeWorkspaceBook?.hash === hash ? activeWorkspaceBook : null);
     if (!book) return;
 
-    const modalBtn = document.getElementById(`btn-modal-vault-${hash}`);
+    const setButton = (text, busy = false) => {
+      const btn = document.getElementById(`btn-modal-vault-${hash}`);
+      if (!btn) return;
+      btn.disabled = busy;
+      btn.textContent = text;
+    };
     if (isBookVaulted(hash)) {
       await removeBookFromVault(hash);
-      if (modalBtn) {
-        modalBtn.classList.remove('active');
-        modalBtn.innerHTML = '<i class="fas fa-cloud-arrow-down"></i> Çevrimdışı Kasaya Kaydet';
-      }
-      if (typeof showToast === 'function') showToast('Kitap çevrimdışı kasadan kaldırıldı.', 'info');
+      setButton('Çevrimdışı kaydet');
+      showToast('Çevrimdışı kopya silindi.', 'info');
       return;
     }
 
-    if (modalBtn) {
-      modalBtn.disabled = true;
-      modalBtn.innerHTML = '<i class="fas fa-spinner fa-spin"></i> Kasaya İndiriliyor...';
-    }
+    setButton('Kaydediliyor…', true);
     try {
       const rec = await saveBookToVault(book);
-      const mb = Math.max(0.1, (rec.sizeBytes / (1024 * 1024))).toFixed(1);
-      if (modalBtn) {
-        modalBtn.disabled = false;
-        modalBtn.classList.add('active');
-        modalBtn.innerHTML = '<i class="fas fa-circle-check" style="color:var(--ok);"></i> Çevrimdışı Kasada Kayıtlı';
-      }
-      if (typeof showToast === 'function') {
-        showToast(`"${book.title || 'Kitap'}" çevrimdışı kasaya kaydedildi (${mb} MB).`, 'success');
-      }
+      const mb = Math.max(0.1, (rec.sizeBytes / (1024 * 1024))).toFixed(1).replace('.', ',');
+      setButton('Çevrimdışı kopyayı sil');
+      showToast(`Kitap artık internetsiz de açılır (${mb} MB).`, 'success');
     } catch (err) {
-      if (modalBtn) {
-        modalBtn.disabled = false;
-        modalBtn.innerHTML = '<i class="fas fa-cloud-arrow-down"></i> Çevrimdışı Kasaya Kaydet';
-      }
-      if (typeof showToast === 'function') {
-        showToast(err?.message || 'Çevrimdışı kayıt başarısız oldu.', 'error');
-      }
+      setButton('Çevrimdışı kaydet');
+      showToast(err?.message || 'Çevrimdışı kaydedilemedi.', 'error');
     }
   }
 

@@ -272,7 +272,7 @@ class TelegramService:
             except (ValueError, TypeError):
                 return {
                     "success": False,
-                    "error": "Geçersiz API ID. Lütfen sayısal bir değer girin.",
+                    "error": "API ID yalnız rakamlardan oluşur.",
                 }
 
             # Safely disconnect any previously active client to release session lock
@@ -311,7 +311,7 @@ class TelegramService:
                 await client.disconnect()
                 return {
                     "success": False,
-                    "error": "Geçersiz telefon numarası. Lütfen ülke koduyla birlikte girin (+90...)",
+                    "error": "Telefon numarasını ülke koduyla yaz (+90...).",
                 }
             except ApiIdInvalidError:
                 await client.disconnect()
@@ -323,7 +323,7 @@ class TelegramService:
                 await client.disconnect()
                 return {
                     "success": False,
-                    "error": f"Telegram istek sınırı (FloodWait). Lütfen {e.seconds} saniye sonra tekrar deneyin.",
+                    "error": f"Telegram şu an yeni istek kabul etmiyor. {e.seconds} saniye sonra yeniden dene.",
                 }
             except Exception as e:
                 await client.disconnect()
@@ -338,14 +338,14 @@ class TelegramService:
             if not self._pending_auth:
                 return {
                     "success": False,
-                    "error": "Aktif bir doğrulama oturumu bulunamadı veya süre doldu. Lütfen tekrar kod talep edin.",
+                    "error": "Kodun süresi dolmuş. Yeni kod iste.",
                 }
 
             if time.time() - self._pending_auth.get("created_at", 0) > 600:
                 self._pending_auth = None
                 return {
                     "success": False,
-                    "error": "Doğrulama oturumunun süresi doldu (10 dakika). Lütfen yeniden kod talep edin.",
+                    "error": "Kodun 10 dakikalık süresi doldu. Yeni kod iste.",
                 }
 
             phone = self._pending_auth["phone"]
@@ -368,7 +368,7 @@ class TelegramService:
                         return {
                             "success": False,
                             "needs_password": True,
-                            "error": "Hesabınızda İki Adımlı Doğrulama (2FA Bulut Şifresi) aktif. Lütfen şifrenizi girin.",
+                            "error": "Hesabında iki adımlı doğrulama açık. Telegram şifreni de yaz.",
                         }
                     try:
                         await client.sign_in(password=clean_password)
@@ -376,7 +376,7 @@ class TelegramService:
                         return {
                             "success": False,
                             "needs_password": True,
-                            "error": "Girdiğiniz 2FA şifresi hatalı.",
+                            "error": "Telegram şifresi yanlış.",
                         }
                 else:
                     try:
@@ -393,7 +393,7 @@ class TelegramService:
                             return {
                                 "success": False,
                                 "needs_password": True,
-                                "error": "Hesabınızda İki Adımlı Doğrulama (2FA Bulut Şifresi) aktif. Lütfen şifrenizi girin.",
+                                "error": "Hesabında iki adımlı doğrulama açık. Telegram şifreni de yaz.",
                             }
                         try:
                             await client.sign_in(password=clean_password)
@@ -401,19 +401,19 @@ class TelegramService:
                             return {
                                 "success": False,
                                 "needs_password": True,
-                                "error": "Girdiğiniz 2FA şifresi hatalı.",
+                                "error": "Telegram şifresi yanlış.",
                             }
             except PhoneCodeInvalidError:
-                return {"success": False, "error": "Girdiğiniz doğrulama kodu hatalı."}
+                return {"success": False, "error": "Kod yanlış."}
             except PhoneCodeExpiredError:
                 return {
                     "success": False,
-                    "error": "Doğrulama kodunun süresi dolmuş. Lütfen yeni kod talep edin.",
+                    "error": "Kodun süresi dolmuş. Yeni kod iste.",
                 }
             except FloodWaitError as e:
                 return {
                     "success": False,
-                    "error": f"Çok fazla deneme yapıldı. Lütfen {e.seconds} saniye bekleyin.",
+                    "error": f"Çok fazla deneme oldu. {e.seconds} saniye bekle.",
                 }
             except Exception as e:
                 return {
@@ -787,7 +787,7 @@ class TelegramService:
 
             client = await self.get_client(api_id, api_hash)
             if not client or not client.is_connected() or not await client.is_user_authorized():
-                err_msg = "Telegram oturumu yetkilendirilmemiş. Lütfen yeniden bağlanın."
+                err_msg = "Telegram bağlantısı kopmuş. Yeniden bağlan."
                 notify_ws("telegram_sync", {"status": "error", "message": err_msg})
                 return {"success": False, "error": err_msg}
 
@@ -897,7 +897,7 @@ class TelegramService:
                         },
                     )
                     await asyncio.sleep(wait_sec)
-                err_msg = f"Telegram FloodWait sınırı aşıldı! Lütfen {wait_sec} saniye bekleyin."
+                err_msg = f"Telegram şu an indirmeye izin vermiyor. {wait_sec} saniye bekle."
                 log_event("telegram", "WARNING", err_msg)
                 notify_ws(
                     "telegram_sync",

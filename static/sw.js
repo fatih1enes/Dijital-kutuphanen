@@ -1,5 +1,5 @@
 /* ═══════════ sw.js — Dijital Kütüphane PWA Service Worker ═══════════ */
-const CACHE_NAME = 'dijital-kutuphane-v2026123003';
+const CACHE_NAME = 'dijital-kutuphane-__SURUM__';
 const PERSISTENT_CACHES = new Set([
   CACHE_NAME,
   'dijital-kutuphane-vault-v1'
@@ -11,36 +11,34 @@ const STATIC_ASSETS = [
   '/static/css/style.css',
   '/static/css/tokens.css',
   '/static/css/design.css',
+  '/static/css/library.css',
+  '/static/css/reader.css',
+  '/static/css/panels.css',
   '/static/css/motion.css',
   '/static/vendor/fonts/fonts.css',
-  '/static/vendor/fonts/geist-mono-normal-400-latin-5039f502.woff2',
-  '/static/vendor/fonts/geist-mono-normal-400-latin-ext-cf4258e2.woff2',
   '/static/vendor/fonts/geist-normal-300-latin-553cbc16.woff2',
   '/static/vendor/fonts/geist-normal-300-latin-ext-1ea7c16f.woff2',
   '/static/vendor/fonts/instrument-serif-italic-400-latin-0d985700.woff2',
   '/static/vendor/fonts/instrument-serif-italic-400-latin-ext-ad94e084.woff2',
-  '/static/vendor/fonts/instrument-serif-normal-400-latin-05103e2a.woff2',
-  '/static/vendor/fonts/instrument-serif-normal-400-latin-ext-41fe32a0.woff2',
   '/static/vendor/fonts/newsreader-italic-400-latin-38d7d7c6.woff2',
   '/static/vendor/fonts/newsreader-italic-400-latin-ext-e73882aa.woff2',
   '/static/vendor/fonts/newsreader-normal-400-latin-0aa0ffe3.woff2',
   '/static/vendor/fonts/newsreader-normal-400-latin-ext-2ea959f8.woff2',
-  '/static/vendor/fontawesome/css/all.min.css',
-  '/static/vendor/fontawesome/webfonts/fa-brands-400.woff2',
-  '/static/vendor/fontawesome/webfonts/fa-regular-400.woff2',
-  '/static/vendor/fontawesome/webfonts/fa-solid-900.woff2',
-  '/static/vendor/fontawesome/webfonts/fa-v4compatibility.woff2',
-  '/static/vendor/pdfjs/pdf.min.js',
-  '/static/vendor/pdfjs/pdf.worker.min.js',
+  '/static/vendor/pdfjs/pdf.min.mjs',
+  '/static/vendor/pdfjs/pdf.worker.min.mjs',
   '/static/vendor/marked/marked.min.js',
   '/static/vendor/dompurify/purify.min.js',
   '/static/js/state.js',
   '/static/js/motion.js',
+  '/static/js/formulas.js',
   '/static/js/api.js',
   '/static/js/offline_vault.js',
+  '/static/js/ui_library.js',
   '/static/js/ui_core.js',
+  '/static/js/ui_detail.js',
   '/static/js/ui_logs.js',
   '/static/js/ui_chat_settings.js',
+  '/static/js/ui_settings.js',
   '/static/js/ui_srs.js',
   '/static/js/ui_telegram.js',
   '/static/js/workspace_state.js',
@@ -49,7 +47,9 @@ const STATIC_ASSETS = [
   '/static/js/workspace_search.js',
   '/static/js/workspace_tts.js',
   '/static/js/workspace_chat.js',
+  '/static/js/reader_panels.js',
   '/static/js/ui_workspace.js',
+  '/static/js/back_button.js',
   '/static/js/websocket.js',
   '/static/js/app.js'
 ];
@@ -134,6 +134,7 @@ self.addEventListener('fetch', (event) => {
     url.pathname.startsWith('/thumbnails/') ||
     url.pathname.startsWith('/opds') ||
     url.pathname === '/login' ||
+    url.pathname === '/health' ||
     url.pathname === '/sw.js'
   ) {
     return;

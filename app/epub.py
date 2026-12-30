@@ -56,6 +56,7 @@ def clean_html_content(raw_html: str) -> str:
     return cleaned.strip()
 
 
+_DC = "{http://purl.org/dc/elements/1.1/}"
 MAX_EPUB_ENTRY_BYTES = 20 * 1024 * 1024  # 20 MB ceiling to prevent decompression bombs
 MAX_EPUB_ENTRY_COUNT = 2_000
 MAX_EPUB_TOTAL_UNCOMPRESSED_BYTES = 300 * 1024 * 1024
@@ -150,6 +151,32 @@ def _locate_opf_path(z: zipfile.ZipFile) -> str:
         if name.lower().endswith(".opf"):
             return name
     return ""
+
+
+_NOT_A_NAME = ("", "unknown", "untitled", "anonymous", "bilinmiyor", "bilinmeyen")
+
+
+def read_epub_title_and_author(file_path: str) -> tuple[str, str]:
+    """Return the title and author written in the EPUB's own record; empty when absent."""
+    try:
+        with zipfile.ZipFile(file_path, "r") as z:
+            if not is_safe_epub_archive(z):
+                return "", ""
+            record = safe_read_zip_entry(z, _locate_opf_path(z))
+        root = ET.fromstring(record) if record else None
+    except Exception as e:
+        log_event("document", "DEBUG", f"EPUB record could not be read: {e}")
+        return "", ""
+    if root is None:
+        return "", ""
+
+    def values(tag: str) -> list[str]:
+        found = (" ".join((el.text or "").split())[:200] for el in root.iter(f"{_DC}{tag}"))
+        return [v for v in found if v.lower() not in _NOT_A_NAME]
+
+    # Library records put the long subtitle after " / "
+    title = next(iter(values("title")), "").split(" / ")[0]
+    return title, ", ".join(dict.fromkeys(values("creator")[:3]))
 
 
 def _resolve_entry_path(z: zipfile.ZipFile, opf_dir: str, href: str) -> str | None:

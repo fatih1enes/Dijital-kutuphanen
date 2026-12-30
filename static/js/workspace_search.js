@@ -2,7 +2,7 @@
  * workspace_search.js — Turkish-Aware Cross-Span In-Document Search Engine (Ctrl+F)
  * ════════════════════════════════════════════════════════════════════════════════ */
 
-    function togglePdfSearch(forceOpen) {
+    function togglePdfSearch(forceOpen, { focus = true } = {}) {
       const searchBar = document.getElementById('pdf-search-bar');
       const toggleBtn = document.getElementById('pdf-search-btn');
       const input = document.getElementById('pdf-search-input');
@@ -11,6 +11,7 @@
       const isHidden = searchBar.style.display === 'none' || !searchBar.style.display || searchBar.classList.contains('closing');
       const shouldOpen = (forceOpen !== undefined) ? forceOpen : isHidden;
       if (shouldOpen) {
+        closeReaderPops();
         if (document.activeElement instanceof HTMLElement && !searchBar.contains(document.activeElement)) {
           _pdfSearchTriggerEl = document.activeElement;
         } else {
@@ -25,13 +26,13 @@
             showDisplay: 'block',
             origin: 'top right',
             cleanExitClass: 'closing',
-            focusEl: input
+            focusEl: focus ? input : null
           });
-          requestAnimationFrame(() => input?.select());
+          if (focus) requestAnimationFrame(() => input?.select());
         } else {
           searchBar.classList.remove('closing');
           searchBar.style.display = 'block';
-          requestAnimationFrame(() => {
+          if (focus) requestAnimationFrame(() => {
             input?.focus({ preventScroll: true });
             input?.select();
           });
@@ -39,6 +40,23 @@
       } else {
         closePdfSearch({ restoreFocus: true });
       }
+    }
+
+    // Kitaplık aramasından gelindi: aranan kelime sayfada işaretli olsun. words: önce yazılanın tamamı, sonra geçen kelime
+    async function findWordsFromLibrary(words) {
+      const session = workspaceSessionToken;
+      const input = document.getElementById('pdf-search-input');
+      if (!input) return;
+      togglePdfSearch(true, { focus: false });
+      for (const word of words) {
+        input.value = word;
+        const clearBtn = document.getElementById('pdf-search-clear-btn');
+        if (clearBtn) clearBtn.style.display = 'flex';
+        await executePdfSearch(word);
+        if (session !== workspaceSessionToken || input.value !== word) return;
+        if (pdfSearchResults.length) return;
+      }
+      closePdfSearch();
     }
 
     function closePdfSearch(opts = {}) {
@@ -184,6 +202,18 @@
       return lower.length === 1 ? lower : ch;
     }
 
+    // PDF'te satır sonunda bölünen kelime ("becer- idir") tek kelime olarak aranır
+    function endsWithSplitWord(chars, next) {
+      const n = chars.length;
+      return !isDocReaderMode && n > 2 && chars[n - 1] === ' ' && /[-\u00AD\u2010]/.test(chars[n - 2])
+        && /\p{L}/u.test(chars[n - 3]) && /\p{Ll}/u.test(next);
+    }
+
+    // EPUB'da kelimenin içindeki görünmez hece ayırıcı aramada yok sayılır
+    function isHiddenHyphen(ch) {
+      return isDocReaderMode && ch === '\u00AD';
+    }
+
     function normalizeSearchString(raw) {
       if (!raw) return { rawNorm: '', folded: '' };
       const nfc = String(raw).normalize('NFC');
@@ -191,12 +221,17 @@
       const foldOut = [];
       for (let i = 0; i < nfc.length; i++) {
         const ch = nfc[i];
+        if (isHiddenHyphen(ch)) continue;
         if (/\s/.test(ch)) {
           if (foldOut.length > 0 && foldOut[foldOut.length - 1] !== ' ') {
             rawOut.push(' ');
             foldOut.push(' ');
           }
         } else {
+          if (endsWithSplitWord(foldOut, ch)) {
+            rawOut.length -= 2;
+            foldOut.length -= 2;
+          }
           rawOut.push(ch);
           foldOut.push(foldTrChar(ch));
         }
@@ -411,8 +446,8 @@
       if (!drawerList) return;
 
       if (isZero) {
-        if (drawerTitle) drawerTitle.textContent = 'Sonuç Bulunamadı';
-        drawerList.innerHTML = `<div style="padding: 1.2rem; text-align: center; color: var(--muted); font-size: 0.78rem;">"${esc(query)}" için eşleşme bulunamadı.</div>`;
+        if (drawerTitle) drawerTitle.textContent = 'Sonuç yok';
+        drawerList.innerHTML = `<p class="pdf-notes-empty">Kitapta “${esc(query)}” geçmiyor.</p>`;
         return;
       }
 
@@ -437,13 +472,10 @@
         }
 
         html += `
-          <div class="pdf-search-result-item ${isActive ? 'active' : ''}" data-match-idx="${idx}" onclick="jumpToSearchResult(${idx}, true)">
-            <div class="pdf-search-result-meta">
-              <span class="pdf-search-result-page">Sayfa ${match.pageNum}</span>
-              <span>#${idx + 1}</span>
-            </div>
-            <div class="pdf-search-result-snippet">${highlightedSnippet}</div>
-          </div>
+          <button type="button" class="pdf-search-result-item ${isActive ? 'active' : ''}" data-match-idx="${idx}" onclick="jumpToSearchResult(${idx}, true)">
+            <span class="toc-page">${match.pageNum}</span>
+            <span class="pdf-search-result-snippet">${highlightedSnippet}</span>
+          </button>
         `;
       });
       drawerList.innerHTML = html;
@@ -534,8 +566,9 @@
     function buildTextLayerSearchMap(textLayer) {
       const foldedChars = [];
       const locMap = [];
-      const walker = document.createTreeWalker(
-        textLayer,
+      // Eşleşmeler sayfa sırasıyla değil, PDF'te yazıldıkları sırayla sayılır (putTextLayerInReadingOrder)
+      const walkers = (textLayer.writtenOrder || [textLayer]).map(root => document.createTreeWalker(
+        root,
         NodeFilter.SHOW_TEXT,
         {
           acceptNode(node) {
@@ -547,14 +580,22 @@
             return NodeFilter.FILTER_ACCEPT;
           }
         }
-      );
+      ));
+      const nextNode = () => {
+        while (walkers.length > 0) {
+          const node = walkers[0].nextNode();
+          if (node) return node;
+          walkers.shift();
+        }
+        return null;
+      };
 
       // Formatting splits one word into several nodes, so words are separated only between blocks
       const blockOf = (node) => (isDocReaderMode
         ? node.parentElement?.closest('p, h1, h2, h3, blockquote, pre, td, th, figcaption, div')
         : node);
       let prevBlock = null;
-      let cur = walker.nextNode();
+      let cur = nextNode();
       while (cur) {
         const val = cur.nodeValue;
         if (val.length > 0) {
@@ -567,18 +608,23 @@
           }
           for (let i = 0; i < val.length; i++) {
             const ch = val[i];
+            if (isHiddenHyphen(ch)) continue;
             if (/\s/.test(ch)) {
               if (foldedChars.length > 0 && foldedChars[foldedChars.length - 1] !== ' ') {
                 foldedChars.push(' ');
                 locMap.push({ node: cur, offset: i });
               }
             } else {
+              if (endsWithSplitWord(foldedChars, ch)) {
+                foldedChars.length -= 2;
+                locMap.length -= 2;
+              }
               foldedChars.push(foldTrChar(ch));
               locMap.push({ node: cur, offset: i });
             }
           }
         }
-        cur = walker.nextNode();
+        cur = nextNode();
       }
       if (foldedChars.length > 0 && foldedChars[foldedChars.length - 1] === ' ') {
         foldedChars.pop();
@@ -600,6 +646,7 @@
 
       const wrapperRect = pageWrapper.getBoundingClientRect();
       if (wrapperRect.width <= 0 || wrapperRect.height <= 0) return;
+      watchDocPage(pageWrapper);
 
       const { folded: normalizedQuery } = normalizeSearchString(pdfSearchQuery);
       if (!normalizedQuery) return;

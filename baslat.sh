@@ -64,6 +64,8 @@ if [ -x "$SCRIPT_DIR/.venv/bin/python" ]; then
     VENV_DIR="$SCRIPT_DIR/.venv"
 fi
 
+INSTALLED_LIST="$VENV_DIR/kurulu_paketler.txt"
+
 if [ ! -x "$VENV_DIR/bin/python" ]; then
     echo "[1/3] İlk kurulum tespit edildi. Sanal ortam oluşturuluyor: $VENV_DIR"
     if ! "$PYTHON_BIN" -m venv "$VENV_DIR"; then
@@ -77,12 +79,20 @@ if [ ! -x "$VENV_DIR/bin/python" ]; then
     echo "[2/3] Bağımlılıklar yükleniyor (requirements.txt)..."
     "$VENV_DIR/bin/python" -m pip install --upgrade pip >/dev/null 2>&1 || true
     "$VENV_DIR/bin/python" -m pip install -r "$SCRIPT_DIR/requirements.txt"
+    cp "$SCRIPT_DIR/requirements.txt" "$INSTALLED_LIST"
     echo "[OK] Kurulum başarıyla tamamlandı!"
-else
-    # Eksik veya yeni eklenen paket kontrolü
-    if ! "$VENV_DIR/bin/python" -c "import fastapi, uvicorn, telethon, aiosqlite, google.genai, openai, pdfplumber, pdf2image, pytesseract, pydantic, PIL, pypdfium2, defusedxml, edge_tts, fastapi_cache, dotenv, httpx, itsdangerous" >/dev/null 2>&1; then
-        echo "[GÜNCELLEME] Eksik veya yeni eklenen kütüphaneler tespit edildi. Yükleniyor..."
-        "$VENV_DIR/bin/python" -m pip install -r "$SCRIPT_DIR/requirements.txt"
+elif ! cmp -s "$SCRIPT_DIR/requirements.txt" "$INSTALLED_LIST"; then
+    # Paket listesi son kurulumdan beri değişti
+    echo "[GÜNCELLEME] Kütüphaneler güncelleniyor. Bu işlem 1-2 dakika sürebilir..."
+    if "$VENV_DIR/bin/python" -m pip install -r "$SCRIPT_DIR/requirements.txt"; then
+        cp "$SCRIPT_DIR/requirements.txt" "$INSTALLED_LIST"
+        echo "[OK] Kütüphaneler güncellendi!"
+    elif "$VENV_DIR/bin/python" -c "import fastapi, uvicorn, telethon, aiosqlite, google.genai, openai, pdfplumber, pdf2image, pytesseract, pydantic, PIL, pypdfium2, defusedxml, edge_tts, fastapi_cache, dotenv, httpx2, itsdangerous" >/dev/null 2>&1; then
+        # İnternet yoksa ve eldeki paketler yetiyorsa uygulama yine açılır; bir sonraki açılışta yeniden denenir
+        echo "[UYARI] Kütüphaneler güncellenemedi, eldeki sürümlerle açılıyor."
+    else
+        echo "[HATA] Kütüphaneler yüklenemedi. İnternet bağlantını kontrol edip yeniden dene."
+        exit 1
     fi
 fi
 

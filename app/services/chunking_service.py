@@ -63,7 +63,7 @@ class DocumentChunker:
         """Extract page-indexed chunks and full document text from a PDF in a single pass."""
         import pypdfium2
 
-        from app.pdf import PDFIUM_LOCK
+        from app.pdf import PDFIUM_LOCK, join_split_words
 
         chunks: list[dict[str, Any]] = []
         page_texts: list[str] = []
@@ -83,7 +83,7 @@ class DocumentChunker:
                             page = pdf[page_idx]
                             textpage = page.get_textpage()
                             try:
-                                raw_text = textpage.get_text_range() or ""
+                                raw_text = join_split_words(textpage.get_text_range() or "")
                             finally:
                                 textpage.close()
                                 page.close()
@@ -186,7 +186,8 @@ class DocumentChunker:
                 for blk in page["blocks"]
                 for n in blk.get("footnotes", [])
             ]
-            page_text = "\n\n".join([str(page["text"]), *notes]).strip()
+            # Soft hyphens only say where a word may be broken; left in, no search finds the word
+            page_text = "\n\n".join([str(page["text"]), *notes]).replace("\u00ad", "").strip()
             if not page_text:
                 continue
             page_texts.append(mark_page(int(page["page"]), page_text))

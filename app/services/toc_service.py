@@ -8,7 +8,7 @@ from typing import Any
 
 from app.database import DatabaseManager
 from app.logger import log_event
-from app.pdf import PDFIUM_LOCK
+from app.pdf import PDFIUM_LOCK, join_split_words
 
 
 def _clean_toc_title(title: str) -> str:
@@ -167,7 +167,7 @@ class TOCService:
                     page = doc.get_page(p_idx)
                     tp = page.get_textpage()
                     try:
-                        page_texts[p_idx] = tp.get_text_range() or ""
+                        page_texts[p_idx] = join_split_words(tp.get_text_range() or "")
                     finally:
                         tp.close()
                         page.close()

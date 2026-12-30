@@ -5,7 +5,7 @@ from __future__ import annotations
 from collections.abc import AsyncIterator
 from unittest.mock import patch
 
-import httpx
+import httpx2
 import pytest
 
 from app.main import app as fastapi_app
@@ -90,8 +90,8 @@ async def test_chat_stream_sse_wire_events_and_citations(temp_db) -> None:
         yield "kesin bilgi sağlar [Sayfa 33]."
 
     with patch("app.services.ai_service.AIService.generate_text_stream", side_effect=fake_stream):
-        transport = httpx.ASGITransport(app=fastapi_app)
-        async with httpx.AsyncClient(transport=transport, base_url="http://testserver") as client:
+        transport = httpx2.ASGITransport(app=fastapi_app)
+        async with httpx2.AsyncClient(transport=transport, base_url="http://localhost") as client:
             resp = await client.post(
                 "/api/chat/stream",
                 headers={"X-AI-Provider": "ollama"},

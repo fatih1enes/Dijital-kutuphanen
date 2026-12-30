@@ -1,49 +1,62 @@
-# Changelog
+# Sürüm Notları
 
-All notable changes to Dijital Kütüphane will be documented in this file.
+Dijital Kütüphane'deki önemli değişiklikler bu dosyada tutulur. Biçim [Keep a Changelog](https://keepachangelog.com/en/1.0.0/), sürüm numaraları [Semantic Versioning](https://semver.org/spec/v2.0.0.html) kurallarını izler.
 
-The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.0.0/),
-and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0.html).
+## [1.0.0] - 2026-12-30
 
-## [Unreleased]
+Yayınlanan ilk sürüm. PDF, EPUB ve TXT kitaplarınızı kendi bilgisayarınızda toplayan, okutan ve içinde arama yaptıran kişisel kütüphane.
 
-### Added
-- **Editoryal "Kâğıt ve Mürekkep" Hareket Sistemi**: Harici animasyon kütüphanesi olmadan `static/css/motion.css` (`@layer motion`) ve `static/js/motion.js` (`window.Motion`: `enter`, `exit`, `stagger`, `flip`, `glidePill`, `transition`) altyapısı ile `--ease-*` / `--t-*` token birleştirme.
-- **Hareket & Etkileşim Dokümantasyonu**: Token referansı, `Motion` API sözleşmesi, İşlem Merkezi uzlaştırma akışı ve erişilebilirlik kararlarını belgeleyen `docs/MOTION_NOTES.md`.
+**Gereksinim:** Python 3.14 veya üzeri (ya da Docker). Windows için hazır bir kurulum programı yoktur; Python'u kurduktan sonra `BASLAT.bat` dosyasına çift tıklamanız yeterlidir.
 
-### Changed
-- **Canlı Etkinlik Merkezi (`#ops-toggle` / `#ops-center`)**: Tek satır kapsül tasarımı, gerçek AI motor adı ve WebSocket bağlantı durumu senkronizasyonu, `data-task-id` anahtarlı DOM uzlaştırması (`<details.ops-log-details>` açık durumu ve kaydırma korunumu), kapalı çekmecede `requestAnimationFrame` toplulaştırma, `scaleX` mürekkep ilerleme çubuğu ve `.book-card.uploading` → gerçek kitap kartı morfu.
-- **Mekânsal Süreklilik & İkincil Yüzeyler**: Kitap kartı ↔ detay modalı ↔ `#workspace-reader` arasında `view-transition-name: book-cover` morfları; tema geçişinde (`toggleTheme`) View Transitions çapraz geçişi; karanlık mod yüzey/kenarlık ve terminal log kontrast iyileştirmeleri; tüm ilerleme/grafik çubuklarının `scaleX`/`scaleY` kompozit animasyonuna taşınması; sürekli nabız/dönüş (`opsPulse`/`opsSpin`) ve kart 3B eğimlerinin kaldırılması; `static/sw.js` önbellek sürümü güncellemesi (`v2026111504`).
-- **Tasarım Kimliği Güncellemesi**: `README.md` ve `docs/CHANGELOG.md` içindeki hatalı `"Glassmorphic"` ifadeleri uygulamanın gerçek `"Kâğıt ve Mürekkep" (Paper & Ink)` editoryal tasarım kimliğiyle güncellendi.
+### Neler var
+- **Okuma:** Gündüz, Sepya, E-Ink ve Gece yüzeyleri; iki sayfayı yan yana görme, içindekiler, sayfaların küçük resimleri, yer imleri ve kitap içinde arama. EPUB'da yazı tipi ve satır ayarları, dipnot balonları.
+- **Altını çizme ve notlar:** Dört renk, satır yanında not ve bütün notların listesi.
+- **Sayfaların içinde arama:** Aranan cümle bütün kitapların metninde bulunur; sonuca basınca kitap o sayfadan açılır.
+- **Sesli okuma:** Doğal Türkçe sesler; okunan yer sayfada işaretlenir.
+- **Taranmış kitaplar:** Tesseract ile sayfa fotoğraflarının yazısı seçilebilir ve aranabilir olur.
+- **Yapay zekâ (isteğe bağlı):** Kitap özetleri ve sayfa numarası gösteren yanıtlar. Google Gemini ya da bilgisayardaki Ollama / LM Studio ile çalışır. Anahtar girmeden de kitap eklenir ve okunur.
+- **Tekrar kartları:** Çizilen satırlardan ve notlardan kart hazırlar, FSRS v5 ile doğru günde gösterir.
+- **İstatistik:** Son yedi günün okuma süresi, yıl boyunca okunan günler ve yarım kalan kitapların ne kadar süreceği.
+- **Telefon ve e-okuyucu:** QR kodla telefonda kalınan sayfadan devam etme, OPDS kataloğu, çevrimdışı okuma ve uygulama olarak yükleme.
+- **Kitap ekleme:** Toplu yükleme, klasör izleme ve Telegram'dan alma.
+- **Yedek ve dışa aktarma:** Bütün kitaplık tek ZIP'te; notlar Obsidian, Anki ve BibTeX biçiminde.
 
-### Fixed
-- **Okuyucu ve Mobil Yerleşim İzolasyonu**: Kapalı `.workspace-reader:not(.open)` yüzeyinin sayfa altında görünmesi ve odak alması engellendi; `390px` mobil görünümde `#ops-toggle` ile `#ops-center` çakışması giderildi.
-- **Okuyucu Sohbet Çekmecesi & PDF Arama Odakları**: `toggleWorkspaceChatPane` sonrası fit modunu koruyan `_refitReaderAfterChatToggle` yeniden sığdırma eklendi; `#pdf-search-bar` `Escape` ile odağı `#pdf-search-btn`'e döndürecek şekilde düzenlendi.
-- **Modal Odak Tuzağı & `Escape` Hiyerarşisi**: `_getModalFocusables` ile gizli/file input'ların otomatik odaklanması önlendi ve açık modal/çekmece içindeki bir input odaklıyken `Escape` ile üst modalın kapanması sağlandı.
+### Depoyu daha önce indirenler için
+#### Değişenler
+- Arayüz baştan düzenlendi: sıcak kâğıt tonları, kitap kapakları, kaldığınız sayfayı gösteren giriş bölümü, yeni okuyucu, kitap ayrıntısı, istatistik ve ayarlar. Telefon görünümü de yenilendi.
+- Ayarlar kendiliğinden kaydedilir. Yapay zekâ ve klasör ayarları, çalışıp çalışmadığını anında söyler.
+- Artık yalnızca Python 3.14 ve üzeri desteklenir.
+- Bütün kütüphaneler güncel sürümlerine geçirildi: PDF.js 6, Marked 18, DOMPurify 3.5, SheetJS 0.20, google-genai 3, openai 3, Starlette 1 ve diğerleri. Eski DOMPurify ve SheetJS sürümlerindeki bilinen güvenlik açıkları böylece kapandı.
+- `BASLAT.bat` ve `baslat.sh`, `requirements.txt` değiştiğinde paketleri açılışta kendisi günceller. İnternet yoksa uygulama eldeki paketlerle açılır.
+- Kitap eklemek için yapay zekâ anahtarı gerekmez.
+- Yanıtlardaki ve tekrar kartlarındaki matematik formülleri kitaptaki gibi görünür. "Yeni sohbet" konuşmayı baştan başlatır; kitap yeniden yüklenmez.
+- Zoom, yazı boyu ve sıralama hatırlanır; kitaplar sürüklenerek dizilebilir ("Kendi sıram").
 
-## [1.0.0] - 2026-11-08
+#### Düzeltilenler
+- PDF'te metin seçimi fareyi izler: aşağı çekince sayfanın geri kalanı seçilmez, sütunlar ve alt bilgiler karışmaz. Çift tık kelimeyi, üç tık satırı seçer.
+- Sayfa sonunu aşan seçim iki sayfada da çizilir.
+- Yan çevrilmiş PDF sayfalarında yazı, göründüğü yerden seçilir.
+- JPEG 2000 ile taranmış PDF sayfaları siyah çıkmaz.
+- "Kitaba sor", dosya adında "Ü" ya da "ş" gibi harfler olan kitaplarda ve EPUB'larda da yanıt verir. Google kitabın dosyasını açamazsa kitabın metni gönderilir.
+- Yanıt gelmediğinde nedeni ekranda yazar: anahtar, kullanım sınırı, yoğunluk ya da bağlantı. İnternet yokken yedek modeller tek tek denenmez, uyarı hemen çıkar.
+- Ollama ya da LM Studio seçiliyken "Kitabın tamamını okut" kitabı Google'a göndermez.
+- EPUB ve TXT'de altı çizilen satırlar ve arama işaretleri, yazı boyu, sayfa düzeni ya da cihaz değişince başka kelimelere kaymaz.
+- EPUB'da "iki sayfa yan yana" görünümü ekrana sığar; telefonda not işareti metnin üstüne binmez.
+- EPUB'ların kelime içine koyduğu görünmez hece ayırıcılar aramayı bozmaz. Daha önce eklenmiş kitaplar da ilk açılışta düzeltilir.
+- Google'ın sunucuları yoğunken özet isteği yeniden denenir. Özet yine de çıkmazsa EPUB'un adı ve yazarı dosyanın kendi kaydından alınır.
+- Özeti yeniden çıkarma başarısız olursa eski özet silinmez.
+- Tam yedek artık kapakları da içerir. Önceki yedekler geri yüklendiğinde kapaklar kayboluyordu.
+- Bozuk ya da şifreli PDF'ler kitaplığa boş kitap olarak eklenmez; nedeni ekranda yazar.
+- Toplu yüklemede yüzlerce gri kart çıkmaz.
+- PDF metnindeki satır sonu tireleri birleştirilir; bölünmüş kelimeler de aramada bulunur.
+- Geri tuşu uygulamadan çıkarmak yerine açık pencereyi kapatır. Yarım kalan yazı sorulmadan silinmez, silinen not geri alınabilir.
+- Sohbet açıkken okuyucu araç çubuğu kesilmez.
+- Başka bir web sitesi, adını bu bilgisayara yönlendirerek (DNS rebinding) şifresiz giriş yapamaz.
+- Bağlantı koptuğunda tek bir uyarı çıkar, istatistikler yanlışlıkla sıfır görünmez.
 
-### Added
-- **Dört Okuma Yüzeyi ve Tipografi**: Göz yorgunluğunu azaltan Gündüz, Sepya, E-Ink ve Gece okuma modları; gece modunda sayfa tuvali için anında karanlık piksel dönüşümü ve özelleştirilebilir tipografi.
-- **OPDS 1.2 Kataloğu**: KOReader, Moon+ Reader, Apple Books ve uyumlu e-okuyucu cihazlar için standart kablosuz katalog beslemesi (`/opds`).
-- **Gemini Cascade Mimarisi**: Google Gemini modelleri (`gemini-3.8-flash` → `gemini-3.5-flash-lite`) arasında akıllı yedekleme zinciri (fallback chain) ve HTTP 429 kota aşımlarına karşı üstel geri çekilmeli otomatik yeniden deneme toleransı.
-- **Mobil Handoff**: Masaüstünde okunan kitabın sayfasını QR kod ile anında mobil cihaza aktarma ve okumaya mobilde kalınan yerden kesintisiz devam edebilme.
-- **Çift Kitap / Mükerrer Eser Avcısı**: SHA-256 dosya hash kontrolü ve akıllı başlık/yazar benzerlik analizi ile kütüphanedeki mükerrer kitapları tespit edip raporlama ve temizleme.
-- **Taşınabilir Tam Yedekleme & PKM Dışa Aktarma**: Tüm veritabanı (`SQLite`), kitaplar ve yapılandırmayı tek tıkla taşınabilir ZIP arşivi olarak dışa aktarma; kitap notlarını Obsidian (`.md`), Anki (`.tsv`) ve BibTeX (`.bib`) formatlarında alma.
-- **Hibrit Zeka Mimarisi**: Doküman analizi, özetleme ve metaveri çıkarmada Google Gemini (Bulut) veya Ollama / LM Studio (Yerel LLM) modelleriyle tam entegrasyon.
-- **Derin Kitap Sohbeti, FTS5 Arama & Çalışma Alanı (RAG)**: Gemini File API entegrasyonu, FTS5 sayfa içi tam metin arama, otomatik PDF içindekiler (TOC) çıkarma ve sayfa sapması çözümü.
-- **Otomatik PDF, EPUB, TXT & OCR İşleme**: `pypdfium2`, `pdfplumber` ve Poppler ile kapak görseli/metin çıkarma, yerel PDF boyut sıkıştırma, EPUB/TXT desteği ve Tesseract OCR ile taranmış belgeleri metne dönüştürme.
-- **Gölge Kütüphaneci (Watchfolder) & Masaüstü Kabuğu**: Seçili klasörü otomatik izleyip yeni kitapları kuyruğa alma ve isteğe bağlı PyWebView sistem tepsisi masaüstü deneyimi.
-- **Koleksiyon ve Raf Yönetimi**: Özelleştirilebilir kitap koleksiyonları, JSON dışa aktarım ve Markdown formatında paylaşılabilir okuma listeleri.
-- **Editoryal Kâğıt ve Mürekkep Tasarım & PWA**: Ultra duyarlı mobil uyumlu arayüz, dinamik `theme-color` meta senkronizasyonu, ARIA rolleri ve klavye erişilebilirliği.
+### Bilinen sınırlar
+- Yedek yalnızca elle geri yüklenir ([nasıl yapılır](KULLANIM_KILAVUZU.md#9-sıkça-sorulan-sorular-ve-sorun-giderme)).
+- Kitapla yapılan konuşmalar uygulama kapanınca silinir.
+- Arayüz yalnızca Türkçedir.
 
-### Security & Architecture
-- **SQLite WAL Modu**: Eşzamanlı okuma ve yazma işlemlerinde yüksek veri bütünlüğü ve hız sağlayan Write-Ahead Logging yapılandırması.
-- **Erişim Güvenliği & Rate Limiting**: Brute-force saldırılarına karşı IP ve oturum bazlı hız sınırlama, parola kapısı (`ACCESS_PASSWORD`) ve token tabanlı doğrulama.
-- **Güvenli Oturum Yönetimi**: Kriptografik session yönetimi, SameSite ve Secure çerez bayrakları desteği.
-- **Giriş Doğrulama & İzolasyon**: Path traversal koruması, güvenli dosya yükleme kontrolleri ve Jinja2 otomatik XSS kaçışı.
-
-### Deployment & Tooling
-- **Docker Ready**: `Dockerfile` ve `docker-compose.yml` ile tek komutla üretime hazır konteyner dağıtımı.
-- **Windows Tek Tıkla Başlatıcı**: Sanal ortamı otomatik oluşturan ve bağımlılıkları yükleyen `BASLAT.bat`.
-- **Linux / macOS Kurulum Desteği**: Otomatik ortam hazırlama ve başlatma betikleri (`docs/alternatif_kurulum/install.sh`).
+[1.0.0]: https://github.com/fatih1enes/Dijital-kutuphanen/releases/tag/v1.0.0

@@ -8,33 +8,37 @@
 
     // ── API ENTEGRASYONU ──────────────────────────────────────
     async function bootstrap() {
-      try {
-        await Promise.all([
-          loadSettings(),
-          loadBooksFromAPI()
-        ]);
-      } catch (err) {
-        console.error("Bootstrap data load failed:", err);
-      }
-      setupGlobalDragDrop();
-      initWebSocket();
-      if (typeof fetchTasksFromAPI === 'function') {
-        fetchTasksFromAPI().catch(err => console.warn("Task fetch error:", err));
-      }
-
-      // Scroll velocity/idle tracker + rAF-throttled Infinite Scroll & Sticky Bar sync
+      // Kitaplar gelmeden önce bağlanır: sayfa açılırken kaydırılırsa rafın devamı eksik kalmasın
       window._gridScrollUntil = 0;
       let scrollTicking = false;
-      window.addEventListener('scroll', () => {
+      const onScroll = () => {
         window._gridScrollUntil = performance.now() + 260;
         if (scrollTicking) return;
         scrollTicking = true;
         requestAnimationFrame(() => {
           scrollTicking = false;
-          updateStickyBarsOnScroll();
+          syncScrollTopButton();
+          document.body.classList.toggle('is-scrolled', window.scrollY > 6);
           renderMoreBooksOnScroll();
         });
-      }, { passive: true });
+      };
+      window.addEventListener('scroll', onScroll, { passive: true });
+      setupGlobalDragDrop();
+
+      try {
+        await Promise.all([
+          loadSettings(),
+          loadContinueReading(),
+          loadBooksFromAPI()
+        ]);
+      } catch (err) {
+        console.error("Bootstrap data load failed:", err);
+      }
+      if (window.scrollY > 0) onScroll();
+      initWebSocket();
+      if (typeof fetchTasksFromAPI === 'function') {
+        fetchTasksFromAPI().catch(err => console.warn("Task fetch error:", err));
+      }
 
       // Chat Counter Listener
       const chatInput = document.getElementById('chat-input');
@@ -87,7 +91,7 @@
         if (pill && items) {
           const count = items.length;
           if (count > 0) {
-            pill.innerHTML = `<i class="fas fa-cloud-arrow-up"></i> ${count} dosya bırakılmaya hazır`;
+            pill.innerHTML = `${count} dosya bırakılmaya hazır`;
           }
         }
       };
@@ -95,7 +99,7 @@
         if (!overlay) return;
         overlay.classList.remove('visible');
         if (pill) {
-          pill.innerHTML = `<i class="fas fa-file-alt"></i> PDF, EPUB, TXT desteklenir`;
+          pill.innerHTML = `PDF, EPUB, TXT desteklenir`;
         }
       };
 
@@ -140,30 +144,29 @@
 
     function handleFiles(files) {
       const validExtensions = new Set(['pdf', 'epub', 'txt']);
-      let skippedCount = 0;
-      let validCount = 0;
+      const skipped = [];
 
       Array.from(files).forEach(file => {
         const ext = file.name.split('.').pop().toLowerCase();
         if (!validExtensions.has(ext) && file.type !== 'application/pdf') {
-          skippedCount++;
+          skipped.push(file.name);
           return;
         }
-        validCount++;
         const key = makeUploadKey(file);
         if (window.pendingUploads?.has(key)) return;
         window.pendingUploads?.add(key);
         prepareUpload(file, key);
       });
 
-      if (skippedCount > 0 && typeof showToast === 'function') {
-        showToast(`${skippedCount} desteklenmeyen dosya atlandı. (Yalnızca PDF, EPUB ve TXT desteklenir)`, 'warning');
+      if (skipped.length > 0) {
+        const names = skipped.length <= 3 ? skipped.map(name => `“${name}”`).join(', ') : `${skipped.length} dosya`;
+        showToast(`${names} eklenmedi. Yalnız PDF, EPUB ve TXT dosyaları eklenebilir.`, 'warning', 7000);
       }
     }
 
     // ─── ÖZELLİK 6: GECE MODU TOGGLE FONKSİYONU ─────────────────────────
     function updateThemeMeta(theme) {
-      const color = theme === 'dark' ? '#161513' : '#f4f1eb';
+      const color = theme === 'dark' ? '#181512' : '#f4f0e7';
       let meta = document.querySelector('meta[name="theme-color"]:not([media])');
       if (!meta) {
         meta = document.querySelector('meta[name="theme-color"]');
@@ -176,51 +179,53 @@
       }
     }
 
-    function _syncSingleThemeBtnIcon(btn, theme, spin) {
-      if (!btn) return;
-      const targetIcon = theme === 'dark' ? 'fa-sun' : 'fa-moon';
-      const icon = btn.querySelector('i');
-      if (!icon) {
-        btn.innerHTML = `<i class="fas ${targetIcon}${spin ? ' theme-icon-spin' : ''}"></i>`;
-        return;
-      }
-      icon.classList.remove('fa-sun', 'fa-moon', 'theme-icon-spin');
-      icon.classList.add('fas', targetIcon);
-      if (spin) {
-        requestAnimationFrame(() => icon.classList.add('theme-icon-spin'));
+    function applyTheme(theme) {
+      const html = document.documentElement;
+      html.classList.add('theme-transitioning');
+      html.dataset.theme = theme;
+      updateThemeMeta(theme);
+      syncThemeChoice();
+      requestAnimationFrame(() => requestAnimationFrame(() => html.classList.remove('theme-transitioning')));
+    }
+
+    const deviceIsDark = window.matchMedia('(prefers-color-scheme: dark)');
+
+    function savedTheme() {
+      try {
+        return localStorage.getItem('kutuphane-theme') || localStorage.getItem('theme');
+      } catch (_e) {
+        return null; // Depolama kapalı
       }
     }
 
-    function updateThemeIcons(theme, spin = true) {
-      _syncSingleThemeBtnIcon(document.getElementById('theme-toggle'), theme, spin);
-      document.querySelectorAll('#compact-theme-btn, .compact-theme-btn, .compact-theme-toggle').forEach(btn => {
-        _syncSingleThemeBtnIcon(btn, theme, spin);
+    // 'light', 'dark' ya da cihazın ayarını izleyen 'auto'
+    function setThemeChoice(choice) {
+      try {
+        for (const key of ['kutuphane-theme', 'theme']) {
+          if (choice === 'auto') localStorage.removeItem(key);
+          else localStorage.setItem(key, choice);
+        }
+      } catch (_e) {
+        /* Storage unavailable */
+      }
+      applyTheme(choice === 'auto' ? (deviceIsDark.matches ? 'dark' : 'light') : choice);
+    }
+    window.setThemeChoice = setThemeChoice;
+
+    function syncThemeChoice() {
+      const choice = savedTheme() || 'auto';
+      document.querySelectorAll('[data-theme-choice]').forEach(btn => {
+        btn.setAttribute('aria-pressed', String(btn.dataset.themeChoice === choice));
       });
     }
+    window.syncThemeChoice = syncThemeChoice;
+
+    deviceIsDark.addEventListener('change', () => {
+      if (!savedTheme()) applyTheme(deviceIsDark.matches ? 'dark' : 'light');
+    });
 
     function toggleTheme() {
-      const html = document.documentElement;
-      const next = html.dataset.theme === 'dark' ? 'light' : 'dark';
-
-      const apply = () => {
-        html.dataset.theme = next;
-        try {
-          localStorage.setItem('kutuphane-theme', next);
-          localStorage.setItem('theme', next);
-        } catch (_e) {
-          /* Storage unavailable */
-        }
-        updateThemeIcons(next, true);
-        updateThemeMeta(next);
-      };
-
-      html.classList.add('theme-transitioning');
-      apply();
-      requestAnimationFrame(() => {
-        requestAnimationFrame(() => {
-          html.classList.remove('theme-transitioning');
-        });
-      });
+      setThemeChoice(document.documentElement.dataset.theme === 'dark' ? 'light' : 'dark');
     }
 
     // Sayfa yüklenirken kaydedilmiş veya sistem tema tercihini uygula
@@ -235,55 +240,12 @@
         saved = window.matchMedia && window.matchMedia('(prefers-color-scheme: dark)').matches ? 'dark' : 'light';
       }
       document.documentElement.dataset.theme = saved;
-      updateThemeIcons(saved, false);
       updateThemeMeta(saved);
     })();
 
-    // ─── HEADER & COMPACT-NAV SCROLL VISIBILITY ──────────────────────────────
-    const mainHeader = document.querySelector('header:not(.workspace-header)');
-    const controlsPanelEl = document.querySelector('.controls-panel');
-    const compactNav = document.getElementById('compact-nav');
     const scrollBtn = document.getElementById('scroll-top-btn');
-    let _headerPastTop = false;
-    let _controlsPastTop = false;
-    let _controlsVisibleInLayout = false;
-
-    if (typeof IntersectionObserver === 'function') {
-      const stickyObserver = new IntersectionObserver((entries) => {
-        for (const entry of entries) {
-          const pastTop = !entry.isIntersecting && entry.boundingClientRect.top < 0;
-          if (entry.target === controlsPanelEl) {
-            _controlsVisibleInLayout = entry.boundingClientRect.height > 0;
-            _controlsPastTop = _controlsVisibleInLayout ? pastTop : false;
-          } else if (entry.target === mainHeader) {
-            _headerPastTop = pastTop;
-          }
-        }
-        updateStickyBarsOnScroll();
-      }, { threshold: 0 });
-      if (mainHeader) stickyObserver.observe(mainHeader);
-      if (controlsPanelEl) stickyObserver.observe(controlsPanelEl);
-    }
-
-    function updateStickyBarsOnScroll() {
-      const y = window.scrollY || window.pageYOffset || 0;
-      if (y > 600) {
-        scrollBtn?.classList.add('visible');
-      } else {
-        scrollBtn?.classList.remove('visible');
-      }
-
-      if (!compactNav) return;
-      const workspace = document.getElementById('workspace-reader');
-      const isWorkspaceActive = workspace && workspace.classList.contains('open');
-      if (isWorkspaceActive || document.body.classList.contains('is-library-empty') || y < 180) {
-        compactNav.classList.remove('visible');
-        return;
-      }
-      const shouldShow = typeof IntersectionObserver === 'function'
-        ? (_controlsVisibleInLayout ? _controlsPastTop : _headerPastTop)
-        : y >= 280;
-      compactNav.classList.toggle('visible', shouldShow);
+    function syncScrollTopButton() {
+      scrollBtn?.classList.toggle('visible', (window.scrollY || 0) > 1200);
     }
 
 // EXPOSE FUNCTIONS TO GLOBAL SCOPE
@@ -299,21 +261,12 @@ window.selectCol = selectCol;
 window.toggleDropdown = toggleDropdown;
 window.filterCol = filterCol;
 window.openColModal = openColModal;
-window.closeColModal = closeColModal;
 window.deleteCollection = deleteCollection;
 window.createCollection = createCollection;
 window.toggleBookCol = toggleBookCol;
 window.copyCollectionMarkdown = copyCollectionMarkdown;
 window.importCollection = importCollection;
 window.setView = setView;
-window.openSettings = openSettings;
-window.updateAIUI = updateAIUI;
-window.closeSettings = closeSettings;
-window.closeSettingsDirect = closeSettingsDirect;
-window.saveSettings = saveSettings;
-window.resetCascadeModelsToDefault = typeof resetCascadeModelsToDefault !== 'undefined' ? resetCascadeModelsToDefault : window.resetCascadeModelsToDefault;
-window.toggleEditMode = toggleEditMode;
-window.saveBookEdit = saveBookEdit;
 window.toggleSelectionMode = toggleSelectionMode;
 window.toggleSelectBook = toggleSelectBook;
 window.bulkDelete = bulkDelete;
@@ -322,16 +275,11 @@ window.exportToExcel = exportToExcel;
 window.handleFiles = handleFiles;
 window.toggleAssistant = toggleAssistant;
 window.toggleOps = toggleOps;
-window.setOpsTab = typeof setOpsTab !== 'undefined' ? setOpsTab : window.setOpsTab;
 window.openBookFromOps = typeof openBookFromOps !== 'undefined' ? openBookFromOps : window.openBookFromOps;
 window.fetchTasksFromAPI = typeof fetchTasksFromAPI !== 'undefined' ? fetchTasksFromAPI : window.fetchTasksFromAPI;
-window.toggleArchive = toggleArchive;
 window.openLogsModal = openLogsModal;
-window.closeLogsModal = closeLogsModal;
 window.closeLogsModalDirect = closeLogsModalDirect;
 window.setLogCategory = setLogCategory;
-window.closeModal = closeModal;
-window.closeModalDirect = closeModalDirect;
 window.uploadCover = uploadCover;
 window.sortTable = sortTable;
 window.render = render;

@@ -1,6 +1,6 @@
 """Unit and Integration tests for Knowledge Graph, Multi-Agent Debate, and Smart Serendipity Engine."""
 
-import httpx
+import httpx2
 import pytest
 
 from app.database import DatabaseManager
@@ -362,7 +362,7 @@ class TestDebateAndGraphAPIEndpoints:
     @pytest.mark.asyncio
     async def test_api_debate_endpoint(
         self,
-        async_client: httpx.AsyncClient,
+        async_client: httpx2.AsyncClient,
         temp_db: DatabaseManager,
         sample_hash_a: str,
         sample_hash_b: str,
@@ -393,7 +393,7 @@ class TestDebateAndGraphAPIEndpoints:
 
     @pytest.mark.asyncio
     async def test_api_serendipity_endpoint(
-        self, async_client: httpx.AsyncClient, temp_db: DatabaseManager, sample_hash_a: str
+        self, async_client: httpx2.AsyncClient, temp_db: DatabaseManager, sample_hash_a: str
     ):
         """GET /api/books/{hash}/serendipity returns discovery response."""
         await temp_db.conn.execute(
@@ -410,7 +410,7 @@ class TestDebateAndGraphAPIEndpoints:
 
     @pytest.mark.asyncio
     async def test_api_graph_endpoints_lifecycle(
-        self, async_client: httpx.AsyncClient, temp_db: DatabaseManager, sample_hash_a: str
+        self, async_client: httpx2.AsyncClient, temp_db: DatabaseManager, sample_hash_a: str
     ):
         """Full lifecycle of /api/graph endpoints: stats, index-book, neighbors, and shortest path."""
         # Insert book

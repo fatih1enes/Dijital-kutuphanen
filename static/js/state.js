@@ -7,7 +7,10 @@ var activeCategory = 'all';
 var activeCollection = 'all';
 var currentView = 'grid';
 var sortCol = -1, sortDir = 1;
-var opsActiveTab = 'all';
+// Seçilen sıralama hatırlanır; hiç seçilmediyse currentSort() karar verir
+var activeGridSort = (function () {
+  try { return localStorage.getItem('kutuphane_siralama') || ''; } catch (_e) { return ''; }
+})();
 var lastActiveTasks = {};
 var lastArchivedTasks = {};
 var pendingUploads = new Set();
@@ -44,15 +47,11 @@ var customOrder = (function () {
 })();
 var network = null;
 var networkFocusBookHash = null;
-var isDeepSearchActive = false;
 
-
-const BOOK_ICON_LG = `<svg width="48" height="48" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.2" style="color:var(--sepia-light)"><path d="M4 19.5A2.5 2.5 0 0 1 6.5 17H20"/><path d="M6.5 2H20v20H6.5A2.5 2.5 0 0 1 4 19.5v-15A2.5 2.5 0 0 1 6.5 2z"/></svg>`;
-const BOOK_ICON_SM = `<svg width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.5" style="color:var(--sepia-light)"><path d="M4 19.5A2.5 2.5 0 0 1 6.5 17H20"/><path d="M6.5 2H20v20H6.5A2.5 2.5 0 0 1 4 19.5v-15A2.5 2.5 0 0 1 6.5 2z"/></svg>`;
-const DONUT_COLORS = ['#6e614c', '#82745e', '#e8a87c', '#82745e', '#b9b3a6', '#e6e1d6', '#5a8a6e', '#7eb8a0', '#4a7a9b', '#7fb3d4', '#9b6ea0', '#c49bc7'];
 
 /* ═══════════ Toast Notification System ═══════════ */
-function showToast(message, type = 'info', duration = 4000) {
+// action: { label, run } bildirime bir düğme koyar (örneğin "Geri al"). duration 0 ise bildirim kapatılana dek durur.
+function showToast(message, type = 'info', duration = 4000, action = null) {
   let container = document.getElementById('toast-container');
   if (!container) {
     container = document.createElement('div');
@@ -69,14 +68,6 @@ function showToast(message, type = 'info', duration = 4000) {
   toast.setAttribute('aria-live', type === 'error' ? 'assertive' : 'polite');
   toast.setAttribute('aria-atomic', 'true');
 
-  const iconMap = {
-    success: 'fa-circle-check',
-    error: 'fa-circle-exclamation',
-    warning: 'fa-triangle-exclamation',
-    info: 'fa-circle-info'
-  };
-  const icon = iconMap[type] || 'fa-circle-info';
-
   const escapeHtml = (str) => {
     return (str || '').toString()
       .replaceAll('&', '&amp;')
@@ -88,8 +79,8 @@ function showToast(message, type = 'info', duration = 4000) {
   const formattedMsg = escapeHtml(message).replaceAll('\n', '<br>');
 
   toast.innerHTML = `
-    <div class="toast-icon"><i class="fas ${icon}"></i></div>
     <div class="toast-content">${formattedMsg}</div>
+    ${action ? `<button type="button" class="toast-action">${escapeHtml(action.label)}</button>` : ''}
     <button type="button" class="toast-close" aria-label="Kapat">&times;</button>
   `;
 
@@ -122,6 +113,10 @@ function showToast(message, type = 'info', duration = 4000) {
   if (closeBtn) {
     closeBtn.addEventListener('click', dismissToast);
   }
+  toast.querySelector('.toast-action')?.addEventListener('click', () => {
+    dismissToast();
+    action.run();
+  });
 
   if (window.Motion && typeof window.Motion.enter === 'function') {
     void window.Motion.enter(toast, {
@@ -135,7 +130,7 @@ function showToast(message, type = 'info', duration = 4000) {
     });
   }
 
-  dismissTimer = setTimeout(dismissToast, duration);
+  if (duration) dismissTimer = setTimeout(dismissToast, duration);
 
   toast.addEventListener('mouseenter', () => {
     if (dismissTimer) {
@@ -144,10 +139,18 @@ function showToast(message, type = 'info', duration = 4000) {
     }
   });
   toast.addEventListener('mouseleave', () => {
-    if (isDismissed) return;
+    if (isDismissed || !duration) return;
     if (dismissTimer) clearTimeout(dismissTimer);
-    dismissTimer = setTimeout(dismissToast, 1200);
+    dismissTimer = setTimeout(dismissToast, action ? 3000 : 1200);
   });
+  return {
+    dismiss: dismissToast,
+    isShown: () => toast.isConnected && !isDismissed,
+    nudge: () => {
+      if (window.isMotionReduced?.()) return;
+      toast.animate([{ transform: 'none' }, { transform: 'translateY(-7px)' }, { transform: 'none' }], { duration: 260, easing: 'ease-out' });
+    }
+  };
 }
 
 window.showToast = showToast;

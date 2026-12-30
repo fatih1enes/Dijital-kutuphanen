@@ -2,6 +2,7 @@
 
 import asyncio
 import json
+import mimetypes
 import os
 import time
 import webbrowser
@@ -24,7 +25,7 @@ from app.auth import (
     AUTH_STATE,
     _get_access_password,
     _is_allowed_origin,
-    _is_local_host,
+    _is_local_request,
     _is_unprotected_remote_allowed,
 )
 from app.constants import (
@@ -147,7 +148,7 @@ async def _init_lifespan_resources(app: FastAPI) -> asyncio.Task:
             log_event(
                 "security",
                 "INFO",
-                f"ACCESS_PASSWORD henüz ayarlanmamış. Telefondan erişim için Ayarlar > Güvenlik sekmesinden şifre belirleyebilirsiniz (Ağ IP: http://{local_ip}:8000).",
+                f"ACCESS_PASSWORD henüz ayarlanmamış. Telefondan erişim için Ayarlar > Telefon bölümünden şifre belirleyebilirsin (Ağ IP: http://{local_ip}:8000).",
             )
     else:
         log_event(
@@ -230,7 +231,7 @@ async def unhandled_exception_handler(request: Request, exc: Exception) -> JSONR
     return JSONResponse(
         status_code=500,
         content={
-            "detail": "İç sunucu hatası oluştu. Lütfen sistem loglarını kontrol edin.",
+            "detail": "Bir şey ters gitti. Ayrıntısı Ayarlar içindeki işlem kayıtlarında yazıyor.",
             "error": str(exc) if os.environ.get("DEBUG") else None,
         },
     )
@@ -389,20 +390,36 @@ app.add_middleware(
 
 # Static files and Templates
 app.mount("/thumbnails", StaticFiles(directory=THUMBNAILS_DIR), name="thumbnails")
+# Windows takes file types from the registry, where .mjs is often missing; browsers refuse such a module
+mimetypes.add_type("text/javascript", ".mjs")
 app.mount("/static", StaticFiles(directory=STATIC_DIR), name="static")
 templates = Jinja2Templates(directory=TEMPLATES_DIR)
+
+
+def _asset_version() -> str:
+    """Stamp that changes with any file under static/, so a browser never mixes old and new ones."""
+    import hashlib
+
+    stamp = hashlib.blake2s(digest_size=6)
+    for folder in ("css", "js", "vendor"):
+        for root, dirs, files in os.walk(os.path.join(STATIC_DIR, folder)):
+            dirs.sort()
+            for name in sorted(files):
+                info = os.stat(os.path.join(root, name))
+                stamp.update(f"{name}:{info.st_size}:{info.st_mtime_ns};".encode())
+    return stamp.hexdigest()
 
 
 @app.get("/sw.js", include_in_schema=False)
 async def service_worker_root() -> Response:
     """Serve PWA Service Worker from root scope so it can control '/' and offline shell."""
-    from fastapi.responses import FileResponse
-
     sw_path = os.path.join(STATIC_DIR, "sw.js")
     if not os.path.isfile(sw_path):
         raise HTTPException(status_code=404, detail="Service worker not found")
-    return FileResponse(
-        sw_path,
+    with open(sw_path, encoding="utf-8") as f:
+        source = f.read().replace("__SURUM__", _asset_version())
+    return Response(
+        source,
         media_type="application/javascript; charset=utf-8",
         headers={
             "Service-Worker-Allowed": "/",
@@ -420,14 +437,14 @@ async def read_root(request: Request) -> HTMLResponse:
     return templates.TemplateResponse(
         request,
         "kutuphane.html",
-        {"library_root": app_constants.LIBRARY_ROOT},
+        {"library_root": app_constants.LIBRARY_ROOT, "surum": _asset_version()},
     )
 
 
 @app.get("/login", response_class=HTMLResponse)
 async def login_page(request: Request) -> HTMLResponse:
     """Render login page."""
-    return templates.TemplateResponse(request, "login.html")
+    return templates.TemplateResponse(request, "login.html", {"surum": _asset_version()})
 
 
 @app.get("/reader/{file_hash}")
@@ -524,23 +541,6 @@ def _is_valid_remote_token(ws_cookie: str) -> bool:
         return False
 
 
-def _is_local_websocket(websocket: WebSocket) -> bool:
-    """Check if WebSocket physically originates from direct localhost socket (never via proxy)."""
-    from app.auth import (
-        _has_proxy_forwarding_headers,
-        _is_trust_proxy_enabled,
-        _is_trusted_proxy_host,
-    )
-
-    ws_host = websocket.client.host if websocket.client else ""
-    if not _is_local_host(ws_host):
-        return False
-    if _is_trust_proxy_enabled():
-        if _is_trusted_proxy_host(ws_host) or _has_proxy_forwarding_headers(websocket.headers):
-            return False
-    return True
-
-
 async def _check_remote_websocket_auth(websocket: WebSocket, ws_host: str) -> bool:
     """Verify password protection and cookie token for remote WebSocket connections."""
     pwd = _get_access_password()
@@ -585,7 +585,7 @@ async def _authenticate_websocket(websocket: WebSocket) -> bool:
         await websocket.close(code=1008)
         return False
 
-    if not _is_local_websocket(websocket):
+    if not _is_local_request(websocket):
         return await _check_remote_websocket_auth(websocket, ws_host)
     return True
 

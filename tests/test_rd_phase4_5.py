@@ -2,11 +2,12 @@
 
 from __future__ import annotations
 
+import asyncio
 from collections.abc import AsyncIterator
 from datetime import UTC, datetime, timedelta
 from typing import Any
 
-import httpx
+import httpx2
 import pytest
 
 import app.routers.tts as tts_router_mod
@@ -80,8 +81,8 @@ async def test_tts_endpoints_word_boundaries_and_disk_cache(tmp_path, monkeypatc
 
     monkeypatch.setattr(edge_tts, "Communicate", _FakeCommunicate)
 
-    transport = httpx.ASGITransport(app=fastapi_app)
-    async with httpx.AsyncClient(transport=transport, base_url="http://testserver") as client:
+    transport = httpx2.ASGITransport(app=fastapi_app)
+    async with httpx2.AsyncClient(transport=transport, base_url="http://localhost") as client:
         v_resp = await client.get("/api/tts/voices")
         assert v_resp.status_code == 200
         voice_ids = {v["id"] for v in v_resp.json()["voices"]}
@@ -209,8 +210,8 @@ async def test_reading_analytics_and_srs_studio_endpoints(temp_db) -> None:
     )
     await temp_db.conn.commit()
 
-    transport = httpx.ASGITransport(app=fastapi_app)
-    async with httpx.AsyncClient(transport=transport, base_url="http://testserver") as client:
+    transport = httpx2.ASGITransport(app=fastapi_app)
+    async with httpx2.AsyncClient(transport=transport, base_url="http://localhost") as client:
         # 1. Record two focused reading heartbeats (total 360s = 6 min, 6 pages -> 60 pages/hour)
         hb1 = await client.post(
             "/api/analytics/heartbeat",
@@ -231,6 +232,7 @@ async def test_reading_analytics_and_srs_studio_endpoints(temp_db) -> None:
         assert adata["today_minutes"] == 6
         assert len(adata["heatmap"]) == 365
         assert adata["heatmap"][-1]["level"] >= 1
+        assert adata["week_books"] == {adata["heatmap"][-1]["date"]: [b_hash]}
         assert adata["pages_per_hour"] == pytest.approx(60.0, abs=1.0)
         eta_hashes = {b["dosya_hash"] for b in adata["eta_books"]}
         assert b_hash in eta_hashes
@@ -241,7 +243,7 @@ async def test_reading_analytics_and_srs_studio_endpoints(temp_db) -> None:
         ddata = due1.json()
         assert ddata["summary"]["due"] >= 1
         target_card = next(c for c in ddata["cards"] if c["not_id"] == "note-fsrs-1")
-        assert "[ ……… ]" in target_card["on_yuz"]
+        assert "………" in target_card["on_yuz"]
         assert "intervals" in target_card
 
         # 4. Grade card with Good (3) -> moves to Review state, no longer due today
@@ -273,3 +275,100 @@ async def test_reading_analytics_and_srs_studio_endpoints(temp_db) -> None:
         c_del = await client.delete(f"/api/srs/cards/{custom_id}")
         assert c_del.status_code == 200
         assert c_del.json()["deleted"] is True
+
+
+@pytest.mark.asyncio
+async def test_continue_reading_endpoint(temp_db) -> None:
+    """The library band shows the book read last, an honest estimate and the newest highlight."""
+
+    async def add(book_hash: str, title: str, page: int, total: int) -> None:
+        await temp_db.add_book(
+            {
+                "dosya_hash": book_hash,
+                "dosya_yolu": f"{title}.pdf",
+                "dosya_adi": f"{title}.pdf",
+                "kitap_adi": title,
+                "yazar": "Yazar",
+                "sayfa_sayisi": total,
+            }
+        )
+        await temp_db.conn.execute(
+            "UPDATE kitaplar SET okunulan_sayfa = ?, sayfa_sayisi = ? WHERE dosya_hash = ?",
+            (page, total, book_hash),
+        )
+        await temp_db.conn.commit()
+
+    transport = httpx2.ASGITransport(app=fastapi_app)
+    async with httpx2.AsyncClient(transport=transport, base_url="http://localhost") as client:
+        assert (await client.get("/api/analytics/continue")).json() == {"book": None, "others": [], "due_cards": 0}
+
+        # Unopened and finished books are not "in progress"
+        await add("a" * 64, "Yeni", 1, 100)
+        await add("b" * 64, "Bitmiş", 100, 100)
+        assert (await client.get("/api/analytics/continue")).json()["book"] is None
+
+        # Without recorded sessions no reading time is made up
+        await add("c" * 64, "Yarım", 40, 100)
+        book = (await client.get("/api/analytics/continue")).json()["book"]
+        assert (book["kitap_adi"], book["page"], book["total_pages"]) == ("Yarım", 40, 100)
+        assert book["eta_minutes"] is None
+        assert book["quote"] is None
+
+        # The book read last wins over one added later
+        await add("d" * 64, "Sonradan Eklenen", 10, 50)
+        beat = await client.post(
+            "/api/analytics/heartbeat",
+            json={"dosya_hash": "c" * 64, "delta_seconds": 360, "current_page": 40, "pages_read_delta": 6},
+        )
+        assert beat.status_code == 200
+        for note_id, text, created in (
+            ("n1", "Eski ama yeterince uzun bir alıntı.", "2026-01-01 10:00:00"),
+            ("n2", "En son işaretlenen\n cümle budur.", "2026-02-01 10:00:00"),
+            ("n3", "Kısa", "2026-03-01 10:00:00"),
+        ):
+            await temp_db.conn.execute(
+                """
+                INSERT INTO kitap_notlari (id, dosya_hash, sayfa_no, secilen_metin, olusturma_tarihi)
+                VALUES (?, ?, 12, ?, ?)
+                """,
+                (note_id, "c" * 64, text, created),
+            )
+        await temp_db.conn.commit()
+
+        book = (await client.get("/api/analytics/continue")).json()["book"]
+        assert book["dosya_hash"] == "c" * 64
+        assert book["eta_minutes"] == 60  # 60 pages left at 60 pages an hour
+        assert book["quote"] == {
+            "text": "En son işaretlenen cümle budur.",
+            "page": 12,
+            "created_at": "2026-02-01 10:00:00",
+        }
+
+        # The rest of the unfinished books follow; finished and unopened ones stay out
+        assert (await client.get("/api/analytics/continue")).json()["others"] == ["d" * 64]
+
+
+@pytest.mark.asyncio
+async def test_one_note_makes_one_review_card(temp_db) -> None:
+    """Simultaneous requests must not duplicate a card, and deleting the note removes its card."""
+    book_hash = "e" * 64
+    await temp_db.add_book(
+        {"dosya_hash": book_hash, "dosya_yolu": "e.pdf", "dosya_adi": "e.pdf", "kitap_adi": "E", "yazar": "Y"}
+    )
+    await temp_db.save_book_annotation(
+        {
+            "id": "n1",
+            "dosya_hash": book_hash,
+            "sayfa_no": 3,
+            "secilen_metin": "Yeterince uzun, işaretlenmiş bir cümle.",
+        }
+    )
+
+    transport = httpx2.ASGITransport(app=fastapi_app)
+    async with httpx2.AsyncClient(transport=transport, base_url="http://localhost") as client:
+        await asyncio.gather(*(client.get("/api/srs/due") for _ in range(6)))
+        cards = (await client.get("/api/srs/due")).json()["cards"]
+        assert [c["not_id"] for c in cards] == ["n1"]
+
+        assert await temp_db.delete_book_annotation("n1", book_hash)
+        assert (await client.get("/api/srs/due")).json()["summary"]["total"] == 0

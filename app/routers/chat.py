@@ -4,12 +4,15 @@ import asyncio
 import json
 import logging
 import os
+import re
 import sqlite3
 import threading
 import time
-from collections.abc import AsyncIterator
+from collections.abc import AsyncGenerator, AsyncIterator
+from contextlib import aclosing
 from typing import Any
 
+import httpx2
 from fastapi import APIRouter, Depends, Header, Request
 from fastapi.responses import StreamingResponse
 
@@ -19,6 +22,7 @@ from app.constants import (
     CHAT_CONTEXT_MAX_CHARS,
     DEFAULT_GEMINI_MODEL,
     MAX_NATIVE_PDF_BYTES,
+    MAX_NATIVE_PDF_PAGES,
 )
 from app.database import DatabaseManager
 from app.dependencies import get_db
@@ -29,6 +33,9 @@ from app.prompts import (
     build_book_system_instruction,
     build_catalog_system_instruction,
 )
+from app.services.ai_service import AIService, AIServiceError
+from app.services.gemini_files import is_unreachable
+from app.services.session_manager import BookSession, book_session_manager
 
 logger = logging.getLogger(__name__)
 router = APIRouter(prefix="/api", tags=["chat"])
@@ -94,6 +101,9 @@ def _should_upload_native_pdf(pdf_path: str, provider: str = PROVIDER_GEMINI) ->
     if not os.path.exists(pdf_path):
         return False, "PDF dosyası bulunamadı."
 
+    if not pdf_path.lower().endswith(".pdf"):
+        return False, "Gemini bu dosya türünü açamıyor."
+
     # 1. Physical file size check
     try:
         size_bytes = os.path.getsize(pdf_path)
@@ -101,13 +111,22 @@ def _should_upload_native_pdf(pdf_path: str, provider: str = PROVIDER_GEMINI) ->
             size_mb = size_bytes // (1024 * 1024)
             return (
                 False,
-                f"PDF boyutu ({size_mb} MB) doğrudan upload sınırını (200 MB) aşıyor.",
+                f"PDF boyutu ({size_mb} MB) Gemini'nin sınırını ({_MAX_NATIVE_PDF_BYTES // (1024 * 1024)} MB) aşıyor.",
             )
     except OSError as e:
         logger.debug("Could not get PDF file size for %s: %s", pdf_path, e)
 
-    # 2. Text character count check
-    if provider != PROVIDER_GEMINI:
+    # 2. Page or text character count check
+    if provider == PROVIDER_GEMINI:
+        from app.pdf import get_pdf_page_count
+
+        page_count = get_pdf_page_count(pdf_path)
+        if page_count > MAX_NATIVE_PDF_PAGES:
+            return (
+                False,
+                f"Sayfa sayısı ({page_count:,}) Gemini'nin sınırını ({MAX_NATIVE_PDF_PAGES:,}) aşıyor.",
+            )
+    else:
         char_count = _get_cached_full_text_char_count(pdf_path)
         if char_count > _GEMMA_NATIVE_PDF_MAX_CHARS:
             return (
@@ -118,21 +137,59 @@ def _should_upload_native_pdf(pdf_path: str, provider: str = PROVIDER_GEMINI) ->
     return True, ""
 
 
-def _looks_like_context_overflow_error(response_text: str) -> bool:
-    """Detect token/context overflow-style provider errors from text payload."""
-    if not response_text:
-        return False
-    lowered = response_text.lower()
-    if "error" not in lowered:
-        return False
-    keywords = [
-        "input token count",
-        "exceeds the maximum",
-        "maximum number of tokens",
-        "context",
-        "too long",
-    ]
-    return any(k in lowered for k in keywords)
+def _is_key_error(exc: Exception) -> bool:
+    text = str(exc).lower()
+    return getattr(exc, "code", None) in (401, 403) or "api key" in text or "api_key" in text
+
+
+def _explain_ai_failure(exc: Exception, provider: str) -> str:
+    """Say in the reader's words why no answer came; the technical text stays in the log."""
+    if isinstance(exc, AIServiceError):
+        return str(exc)
+    if provider != PROVIDER_GEMINI:
+        name = "Ollama" if provider == "ollama" else "LM Studio"
+        return f"{name} yanıt vermedi. Program açık mı, model yüklü mü?"
+    text = str(exc).lower()
+    if _is_key_error(exc):
+        return "Google yapay zekâ anahtarını kabul etmedi. Ayarlar'dan kontrol et."
+    if re.search(r"\b429\b|resource_exhausted|quota", text):
+        return "Google'ın kullanım sınırına ulaştın. Biraz sonra yeniden sor; günlük sınır dolduysa yarın açılır."
+    if re.search(r"\b50[034]\b|unavailable|overloaded|deadline", text):
+        return "Google'ın sunucuları şu an yoğun. Birkaç dakika sonra yeniden sor."
+    if isinstance(exc, (httpx2.TransportError, OSError)):
+        return "Google'a ulaşılamadı. İnternet bağlantını kontrol et."
+    return "Yanıt alınamadı. Nedeni Kayıtlar'da yazıyor."
+
+
+async def _read_or_extract_full_text(book_path: str) -> str:
+    """Return the book's whole text, extracting and keeping it the first time."""
+    full_text = _get_cached_full_text(book_path)
+    if full_text:
+        return full_text
+    full_text = await asyncio.to_thread(_extract_marked_full_text, book_path)
+    for sfx in (EXT_FULL_TXT, EXT_TXT):
+        try:
+            await asyncio.to_thread(_write_text_file, book_path + sfx, full_text)
+        except OSError as e:
+            logger.debug("Could not write full text cache for %s: %s", book_path, e)
+    return full_text
+
+
+async def _pick_file_for_gemini(book_path: str, file_hash: str) -> str | None:
+    """Choose what Gemini gets: the PDF itself, or the book's text when it cannot open the file."""
+    can_upload, reason = await asyncio.to_thread(_should_upload_native_pdf, book_path)
+    if can_upload:
+        return book_path
+    log_event(
+        LOG_CAT_AI_CHAT,
+        "INFO",
+        f"Gemini'ye kitabın kendisi yerine metni gidecek: {reason}",
+        file_hash=file_hash,
+    )
+    text_path = book_path + EXT_FULL_TXT
+    if await _read_or_extract_full_text(book_path) and os.path.exists(text_path):
+        return text_path
+    return None
 
 
 async def _preinit_gemini_session(
@@ -142,10 +199,8 @@ async def _preinit_gemini_session(
     http_request: Request,
 ) -> bool:
     """Pre-initialize Gemini session if API key is present."""
-    from app.services.session_manager import book_session_manager
-
     cfg = load_config()
-    _, api_key, model_name, _ = resolve_ai_credentials(
+    provider, api_key, model_name, _ = resolve_ai_credentials(
         provider=http_request.headers.get("x-ai-provider"),
         api_key=http_request.headers.get("x-ai-key"),
         model=http_request.headers.get("x-ai-model-name") or http_request.headers.get("x-ai-model"),
@@ -153,13 +208,17 @@ async def _preinit_gemini_session(
         cfg=cfg,
         is_key_fn=is_real_api_key,
     )
-    if not (api_key and not api_key.startswith("••") and dosya_yolu and os.path.exists(dosya_yolu)):
+    # A saved Google key does not mean the reader wants this book sent there
+    if provider != PROVIDER_GEMINI or not api_key or not os.path.exists(dosya_yolu):
         return False
 
     try:
         async with book_session_manager.lock_for(file_hash):
             session = book_session_manager.get_session(file_hash)
             if not session:
+                book_file = await _pick_file_for_gemini(dosya_yolu, file_hash)
+                if not book_file:
+                    return False
                 cursor = await db.conn.execute(
                     "SELECT kitap_adi, yazar FROM kitaplar WHERE dosya_hash = ?",
                     (file_hash,),
@@ -171,7 +230,7 @@ async def _preinit_gemini_session(
                 await asyncio.to_thread(
                     book_session_manager.get_or_create_session,
                     book_hash=file_hash,
-                    pdf_path=dosya_yolu,
+                    pdf_path=book_file,
                     model_name=model_name or DEFAULT_GEMINI_MODEL,
                     system_instruction=sys_inst,
                     api_key=api_key,
@@ -248,8 +307,6 @@ async def workspace_load_book(
 async def workspace_chat_history(file_hash: str, http_request: Request) -> dict:
     """Retrieve in-memory chat history for a specific book workspace."""
     _ensure_authorized(http_request)
-    from app.services.session_manager import book_session_manager
-
     history = book_session_manager.get_history(file_hash)
     has_session = book_session_manager.get_session(file_hash) is not None
     return {"success": True, "history": history, "has_active_session": has_session}
@@ -257,12 +314,25 @@ async def workspace_chat_history(file_hash: str, http_request: Request) -> dict:
 
 @router.post("/workspace/clear-chat/{file_hash}")
 async def workspace_clear_chat(file_hash: str, http_request: Request) -> dict:
-    """Clear in-memory chat session and history for a specific book."""
+    """Start a fresh conversation about a book; Gemini keeps the file it already has."""
     _ensure_authorized(http_request)
-    from app.services.session_manager import book_session_manager
+    # An answer still being written belongs to the old conversation, so wait for it to stop
+    async with book_session_manager.lock_for(file_hash):
+        session = book_session_manager.get_session(file_hash)
+        if session:
+            await asyncio.to_thread(session.start_over)
+    return {"success": True}
 
-    cleared = book_session_manager.clear_session(file_hash)
-    return {"success": True, "cleared": cleared}
+
+@router.post("/workspace/restore-chat/{file_hash}")
+async def workspace_restore_chat(file_hash: str, http_request: Request) -> dict:
+    """Take back the last clear-chat, dropping whatever was asked since."""
+    _ensure_authorized(http_request)
+    async with book_session_manager.lock_for(file_hash):
+        session = book_session_manager.get_session(file_hash)
+        if session:
+            session.undo_start_over()
+    return {"success": True}
 
 
 async def _resolve_agentic_intent(db: DatabaseManager, message: str) -> tuple[str | None, str]:
@@ -394,54 +464,13 @@ async def _get_hybrid_passages(db: DatabaseManager, target_book_hash: str, user_
     return text_block
 
 
-async def _load_book_text_or_pdf(
-    k_yolu: str, target_book_hash: str, provider: str, k_adi: str
-) -> tuple[str, str | None]:
-    """Decide between native PDF upload or text extraction."""
-    if not k_yolu or not os.path.exists(k_yolu):
-        return "", None
-
-    import sys
-
-    app_main = sys.modules.get("app.main")
-    check_pdf_fn = (
-        getattr(app_main, "_should_upload_native_pdf", _should_upload_native_pdf)
-        if app_main
-        else _should_upload_native_pdf
-    )
-    can_upload_pdf, no_upload_reason = check_pdf_fn(k_yolu, provider=provider)
-
-    if provider == PROVIDER_GEMINI and can_upload_pdf:
-        log_event(
-            LOG_CAT_AI_CHAT,
-            "INFO",
-            f"Kitap doğrudan PDF olarak Gemini API'ye yüklenecek: {k_yolu}",
-            file_hash=target_book_hash,
-        )
-        return "", k_yolu
-
-    if provider == PROVIDER_GEMINI and not can_upload_pdf:
-        log_event(
-            LOG_CAT_AI_CHAT,
-            "WARNING",
-            f"Gemini tam-PDF modu devre dışı bırakıldı, metin tabanlı moda geçiliyor: {no_upload_reason}",
-            file_hash=target_book_hash,
-        )
-
-    full_text = _get_cached_full_text(k_yolu)
+async def _load_book_text(book_path: str, title: str) -> str:
+    """Return the book's text framed for a prompt, or an empty string when it has none."""
+    full_text = await _read_or_extract_full_text(book_path)
     if not full_text:
-        full_text = await asyncio.to_thread(_extract_marked_full_text, k_yolu)
-        for sfx in (EXT_FULL_TXT, EXT_TXT):
-            try:
-                await asyncio.to_thread(_write_text_file, k_yolu + sfx, full_text)
-            except OSError as e:
-                logger.debug("Could not write full text cache for %s: %s", k_yolu, e)
-
-    if not full_text:
-        return "", None
-
+        return ""
     loaded_len = len(full_text)
-    if len(full_text) > CHAT_CONTEXT_MAX_CHARS:
+    if loaded_len > CHAT_CONTEXT_MAX_CHARS:
         full_text = (
             full_text[:CHAT_CONTEXT_MAX_CHARS]
             + f"\n\n[Sistem Notu: Kitap çok uzun olduğu için ilk {CHAT_CONTEXT_MAX_CHARS:,} karakteri bağlama alınmıştır.]"
@@ -451,9 +480,39 @@ async def _load_book_text_or_pdf(
         "INFO",
         f"Tam kitap metni LLM bağlamına yüklendi ({loaded_len} karakter).",
     )
-    return (
-        f"--- AŞAĞIDA '{k_adi}' KİTABININ TAM METNİ YER ALMAKTADIR ---\n{full_text}\n--- TAM METİN SONU ---\n\n",
-        None,
+    return f"--- AŞAĞIDA '{title}' KİTABININ TAM METNİ YER ALMAKTADIR ---\n{full_text}\n--- TAM METİN SONU ---\n\n"
+
+
+async def _load_book_text_or_file(
+    k_yolu: str, target_book_hash: str, provider: str, k_adi: str
+) -> tuple[str, str | None]:
+    """Give Gemini a file to open, and every other provider the text itself."""
+    if not k_yolu or not os.path.exists(k_yolu):
+        return "", None
+    if provider == PROVIDER_GEMINI:
+        book_file = await _pick_file_for_gemini(k_yolu, target_book_hash)
+        if book_file:
+            return "", book_file
+    return await _load_book_text(k_yolu, k_adi), None
+
+
+async def _prompt_without_file(
+    exc: Exception, request: ChatRequest, rag_context: str, book_meta: dict
+) -> str:
+    """Build the question around the book's text after Gemini failed with its file."""
+    text = ""
+    if not (_is_key_error(exc) or is_unreachable(exc)):
+        text = await _load_book_text(str(book_meta.get("path") or ""), str(book_meta.get("title")))
+    if not text:
+        raise exc
+    log_event(
+        LOG_CAT_AI_CHAT,
+        "WARNING",
+        f"Gemini kitabın dosyasıyla yanıt veremedi, metniyle sürdürülüyor: {exc}",
+        file_hash=request.target_book_hash,
+    )
+    return build_book_chat_prompt(
+        user_message=request.message, rag_context=rag_context + text, is_full_text=True
     )
 
 
@@ -499,7 +558,9 @@ async def _build_target_book_context(
         book_meta["citations"] = citations
         rag_context += hybrid_passages
 
-        text_ctx, pdf_path = await _load_book_text_or_pdf(k_yolu, target_book_hash, provider, k_adi)
+        text_ctx, pdf_path = await _load_book_text_or_file(
+            k_yolu, target_book_hash, provider, k_adi
+        )
         rag_context += text_ctx
         if pdf_path:
             pdf_to_upload = pdf_path
@@ -558,6 +619,24 @@ async def _get_cached_library_stats(db: DatabaseManager) -> str:
         return stats
 
 
+async def _open_book_session(
+    book_hash: str,
+    book_file: str,
+    model_name: str | None,
+    system_instruction: str,
+    api_key: str,
+) -> BookSession:
+    """Return the book's running conversation, sending Gemini the file the first time."""
+    return await asyncio.to_thread(
+        book_session_manager.get_or_create_session,
+        book_hash=book_hash,
+        pdf_path=book_file,
+        model_name=model_name or DEFAULT_GEMINI_MODEL,
+        system_instruction=system_instruction,
+        api_key=api_key,
+    )
+
+
 async def _execute_chat_llm(
     request: ChatRequest,
     provider: str,
@@ -570,88 +649,72 @@ async def _execute_chat_llm(
     pdf_to_upload: str | None,
     book_meta: dict,
     cfg: dict,
-) -> tuple[str, str]:
-    """Generate AI response with session support and overflow fallback."""
-    k_adi = book_meta.get("title", "")
-    k_yazar = book_meta.get("author", "")
-    full_book_mode_notice = ""
+) -> str:
+    """Generate the whole answer at once; raises when none comes."""
+    if request.target_book_hash and pdf_to_upload:
+        try:
+            async with book_session_manager.lock_for(request.target_book_hash):
+                book_session = await _open_book_session(
+                    request.target_book_hash, pdf_to_upload, model_name, system_instruction, api_key
+                )
+                return await asyncio.to_thread(
+                    book_session.send_user_message,
+                    request.message,
+                    str(book_meta.get("supplemental_context") or ""),
+                )
+        except Exception as exc:
+            prompt = await _prompt_without_file(exc, request, rag_context, book_meta)
 
-    if (
-        request.target_book_hash
-        and provider == PROVIDER_GEMINI
-        and pdf_to_upload
-        and os.path.exists(pdf_to_upload)
-    ):
-        from app.services.session_manager import book_session_manager
+    from app.ai_router import generate_ai_response
 
-        async with book_session_manager.lock_for(request.target_book_hash):
-            book_session = await asyncio.to_thread(
-                book_session_manager.get_or_create_session,
-                book_hash=request.target_book_hash,
-                pdf_path=pdf_to_upload,
-                model_name=model_name or DEFAULT_GEMINI_MODEL,
-                system_instruction=system_instruction
-                or f"Sen '{k_adi or 'Kitap'}' kitabını derinlemesine bilen uzman bir asistansın.",
-                api_key=api_key,
-            )
-            supplemental_ctx = str(book_meta.get("supplemental_context") or "")
-            response_text = await asyncio.to_thread(
-                book_session.send_user_message,
-                request.message,
-                supplemental_ctx,
-            )
-    else:
-        from app.ai_router import generate_ai_response
+    response_text = await asyncio.to_thread(
+        generate_ai_response,
+        prompt=prompt,
+        provider=provider,
+        api_key=api_key,
+        model=model_name,
+        base_url=base_url,
+        system_instruction=system_instruction,
+        google_search_grounding=bool(cfg.get("google_search_grounding", False)),
+        pdf_path=None,
+    )
+    if response_text.startswith(("Error:", "Error from", "Hata:")):
+        raise RuntimeError(response_text)
+    return response_text
 
-        google_search_grounding = bool(cfg.get("google_search_grounding", False))
-        response_text = await asyncio.to_thread(
-            generate_ai_response,
-            prompt=prompt,
-            provider=provider,
-            api_key=api_key,
-            model=model_name,
-            base_url=base_url,
-            system_instruction=system_instruction,
-            google_search_grounding=google_search_grounding,
-            pdf_path=pdf_to_upload,
-        )
 
-    if pdf_to_upload and _looks_like_context_overflow_error(response_text):
-        log_event(
-            LOG_CAT_AI_CHAT,
-            "WARNING",
-            "Gemini tam-PDF yanıtı context limitine takıldı; alıntı tabanlı moda geri dönülüyor.",
-            file_hash=request.target_book_hash,
-            model=model_name,
-        )
-        fallback_system_instruction = (
-            f"Sen, kullanıcının okumakta olduğu '{k_adi}' (Yazar: {k_yazar}) kitabından alınan alıntılara sahip, "
-            "yardımcı ve akıllı bir yapay zeka asistanısın."
-            if k_adi
-            else system_instruction
-        )
-        fallback_prompt = (
-            f"Kitaptan alınan ilgili alıntılar aşağıdadır:\n\n--- ALINTILAR ---\n\n{rag_context}\n\n"
-            f"--- ALINTILAR SONU ---\n\nKullanıcının Sorusu: {request.message}\n\n"
-            "Lütfen bu soruyu sağlanan alıntılara dayanarak doğrudan ve doğal bir şekilde Türkçe olarak yanıtla:"
-        )
+async def _stream_session_answer(
+    http_request: Request, book_session: BookSession, message: str, context: str
+) -> AsyncGenerator[str]:
+    """Pass on the pieces of a session's answer; stops asking once the reader is gone."""
+    loop = asyncio.get_running_loop()
+    token_q: asyncio.Queue[tuple[str | None, Exception | None]] = asyncio.Queue()
+    cancel_flag = threading.Event()
 
-        from app.ai_router import generate_ai_response
+    def _pump() -> None:
+        try:
+            for piece in book_session.send_user_message_stream(message, context):
+                if cancel_flag.is_set():
+                    break
+                loop.call_soon_threadsafe(token_q.put_nowait, (piece, None))
+            loop.call_soon_threadsafe(token_q.put_nowait, (None, None))
+        except Exception as pump_err:
+            loop.call_soon_threadsafe(token_q.put_nowait, (None, pump_err))
 
-        response_text = await asyncio.to_thread(
-            generate_ai_response,
-            prompt=fallback_prompt,
-            provider=provider,
-            api_key=api_key,
-            model=model_name,
-            base_url=base_url,
-            system_instruction=fallback_system_instruction,
-            google_search_grounding=bool(cfg.get("google_search_grounding", False)),
-            pdf_path=None,
-        )
-        full_book_mode_notice = "Tam kitap modu bu mesaj için bağlam sınırına takıldı; yanıt alıntı tabanlı güvenli modla üretildi."
-
-    return response_text, full_book_mode_notice
+    threading.Thread(target=_pump, daemon=True).start()
+    try:
+        while not await http_request.is_disconnected():
+            try:
+                piece, pump_err = await asyncio.wait_for(token_q.get(), timeout=0.3)
+            except TimeoutError:
+                continue
+            if pump_err is not None:
+                raise pump_err
+            if piece is None:
+                return
+            yield piece
+    finally:
+        cancel_flag.set()
 
 
 @router.post("/chat")
@@ -678,7 +741,7 @@ async def chat_endpoint(
     )
 
     if not api_key and provider not in ["ollama", "lmstudio"]:
-        return {"response": "Lütfen ayarlardan API anahtarınızı girin."}
+        return {"response": "Soru sorabilmek için Ayarlar'da yapay zekâ anahtarını gir."}
 
     # 1. Check for agentic listing intents (authors, categories)
     intent, rag_context = await _resolve_agentic_intent(db, request.message)
@@ -707,16 +770,16 @@ async def chat_endpoint(
         prompt = build_book_chat_prompt(
             user_message=request.message,
             rag_context=rag_context,
-            is_native_gemini=(provider == PROVIDER_GEMINI),
+            is_native_gemini=bool(pdf_to_upload),
             is_full_text=is_full,
         )
     else:
         system_instruction = build_catalog_system_instruction()
         prompt = f"[KULLANICININ KÜTÜPHANE KATALOĞU VE ÖZETLERİ]:\n{rag_context}\n\n[KÜTÜPHANE GENEL İSTATİSTİKLERİ]:\n{library_profile}\n\nKullanıcının Sorusu / Talebi:\n{request.message}\n\nBu talebi, kütüphanenin içeriğini ve engin kitap kültürünü harmanlayarak doğrudan, samimi ve doyurucu bir şekilde yanıtla:"
 
-    # 4. Generate AI response with session support and overflow fallback
+    # 4. Generate AI response
     try:
-        response_text, full_book_mode_notice = await _execute_chat_llm(
+        response_text = await _execute_chat_llm(
             request=request,
             provider=provider,
             api_key=api_key,
@@ -730,25 +793,11 @@ async def chat_endpoint(
             cfg=cfg,
         )
 
-        payload: dict[str, Any] = {
-            "response": response_text,
-            "citations": book_meta.get("citations", []),
-        }
-        if full_book_mode_notice:
-            payload["mode_notice"] = full_book_mode_notice
-        return payload
+        return {"response": response_text, "citations": book_meta.get("citations", [])}
 
     except Exception as e:
-        err_type = "AI API Bağlantı Hatası"
-        try:
-            import httpx
-
-            if not isinstance(e, httpx.HTTPError):
-                err_type = "Sistem Yanıt Hatası"
-        except ImportError:
-            err_type = "Sistem/API Hatası"
-        log_event(LOG_CAT_AI_CHAT, "ERROR", f"AI chat hatası ({provider}) [{err_type}]: {e}")
-        return {"response": "Üzgünüm, şu an yanıt veremiyorum.", "citations": []}
+        log_event(LOG_CAT_AI_CHAT, "ERROR", f"AI chat hatası ({provider}): {e}")
+        return {"response": _explain_ai_failure(e, provider), "citations": []}
 
 
 def _sse_frame(event_name: str, data_obj: Any) -> str:
@@ -781,7 +830,7 @@ async def chat_stream_endpoint(
 
     if not api_key and provider not in ["ollama", "lmstudio"]:
         async def _missing_key_stream() -> AsyncIterator[str]:
-            yield _sse_frame("token", {"text": "Lütfen ayarlardan API anahtarınızı girin."})
+            yield _sse_frame("token", {"text": "Soru sorabilmek için Ayarlar'da yapay zekâ anahtarını gir."})
             yield _sse_frame("done", {"aborted": False})
 
         return StreamingResponse(
@@ -814,7 +863,7 @@ async def chat_stream_endpoint(
         prompt = build_book_chat_prompt(
             user_message=request.message,
             rag_context=rag_context,
-            is_native_gemini=(provider == PROVIDER_GEMINI),
+            is_native_gemini=bool(pdf_to_upload),
             is_full_text=is_full,
         )
     else:
@@ -826,90 +875,63 @@ async def chat_stream_endpoint(
             "Bu talebi, kütüphanenin içeriğini ve engin kitap kültürünü harmanlayarak doğrudan, samimi ve doyurucu bir şekilde yanıtla:"
         )
 
+    async def _answer_pieces() -> AsyncGenerator[str]:
+        text_prompt = prompt
+        if request.target_book_hash and pdf_to_upload:
+            started = False
+            try:
+                async with book_session_manager.lock_for(request.target_book_hash):
+                    book_session = await _open_book_session(
+                        request.target_book_hash,
+                        pdf_to_upload,
+                        model_name,
+                        system_instruction,
+                        api_key,
+                    )
+                    answer = _stream_session_answer(
+                        http_request,
+                        book_session,
+                        request.message,
+                        str(book_meta.get("supplemental_context") or ""),
+                    )
+                    async with aclosing(answer):
+                        async for piece in answer:
+                            started = True
+                            yield piece
+                return
+            except Exception as session_exc:
+                if started:
+                    raise
+                text_prompt = await _prompt_without_file(
+                    session_exc, request, rag_context, book_meta
+                )
+
+        async for piece in AIService().generate_text_stream(
+            prompt=text_prompt,
+            provider=provider,
+            api_key=api_key,
+            model=model_name,
+            base_url=base_url,
+            system_instruction=system_instruction,
+            google_search_grounding=bool(cfg.get("google_search_grounding", False)),
+        ):
+            if await http_request.is_disconnected():
+                return
+            yield piece
+
     async def _event_stream() -> AsyncIterator[str]:
         if citations_list:
             yield _sse_frame("citations", {"citations": citations_list})
 
-        emitted_tokens = 0
+        started = False
         try:
-            use_book_session = bool(
-                request.target_book_hash
-                and provider == PROVIDER_GEMINI
-                and pdf_to_upload
-                and os.path.exists(pdf_to_upload)
-            )
-            if use_book_session and request.target_book_hash and pdf_to_upload:
-                from app.services.session_manager import book_session_manager
-
-                target_hash = request.target_book_hash
-                async with book_session_manager.lock_for(target_hash):
-                    book_session = await asyncio.to_thread(
-                        book_session_manager.get_or_create_session,
-                        book_hash=target_hash,
-                        pdf_path=pdf_to_upload,
-                        model_name=model_name or DEFAULT_GEMINI_MODEL,
-                        system_instruction=system_instruction
-                        or f"Sen '{k_adi or 'Kitap'}' kitabını derinlemesine bilen uzman bir asistansın.",
-                        api_key=api_key,
-                    )
-                    yield _sse_frame("session", {"book_loaded": True})
-                    supplemental_ctx = str(book_meta.get("supplemental_context") or "")
-
-                    loop = asyncio.get_running_loop()
-                    token_q: asyncio.Queue[tuple[str | None, Exception | None]] = asyncio.Queue()
-                    cancel_flag = threading.Event()
-
-                    def _pump_session_stream() -> None:
-                        try:
-                            for piece in book_session.send_user_message_stream(
-                                request.message, supplemental_ctx
-                            ):
-                                if cancel_flag.is_set():
-                                    break
-                                loop.call_soon_threadsafe(token_q.put_nowait, (piece, None))
-                            loop.call_soon_threadsafe(token_q.put_nowait, (None, None))
-                        except Exception as pump_err:
-                            loop.call_soon_threadsafe(token_q.put_nowait, (None, pump_err))
-
-                    threading.Thread(target=_pump_session_stream, daemon=True).start()
-
-                    while True:
-                        if await http_request.is_disconnected():
-                            cancel_flag.set()
-                            return
-                        try:
-                            piece, pump_err = await asyncio.wait_for(token_q.get(), timeout=0.3)
-                        except TimeoutError:
-                            continue
-                        if pump_err is not None:
-                            raise pump_err
-                        if piece is None:
-                            break
-                        emitted_tokens += 1
-                        yield _sse_frame("token", {"text": piece})
-            else:
-                from app.services.ai_service import AIService
-
-                ai_svc = AIService()
-                google_grounding = bool(cfg.get("google_search_grounding", False))
-                if request.target_book_hash:
-                    yield _sse_frame("session", {"book_loaded": True})
-                async for piece in ai_svc.generate_text_stream(
-                    prompt=prompt,
-                    provider=provider,
-                    api_key=api_key,
-                    model=model_name,
-                    base_url=base_url,
-                    system_instruction=system_instruction,
-                    google_search_grounding=google_grounding,
-                    pdf_path=pdf_to_upload,
-                ):
-                    if await http_request.is_disconnected():
-                        return
-                    emitted_tokens += 1
+            async with aclosing(_answer_pieces()) as pieces:
+                async for piece in pieces:
+                    if not started and request.target_book_hash:
+                        yield _sse_frame("session", {"book_loaded": True})
+                    started = True
                     yield _sse_frame("token", {"text": piece})
-
-            if emitted_tokens == 0:
+            if not started:
                 yield _sse_frame("token", {"text": "Yanıt alınamadı."})
             yield _sse_frame("done", {"aborted": False})
         except asyncio.CancelledError:
@@ -917,10 +939,7 @@ async def chat_stream_endpoint(
             return
         except Exception as stream_exc:
             log_event(LOG_CAT_AI_CHAT, "ERROR", f"SSE sohbet akış hatası: {stream_exc}")
-            yield _sse_frame(
-                "error",
-                {"message": "Üzgünüm, yanıt akışı sırasında bir bağlantı hatası oluştu."},
-            )
+            yield _sse_frame("error", {"message": _explain_ai_failure(stream_exc, provider)})
 
     return StreamingResponse(
         _event_stream(),

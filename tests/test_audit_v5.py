@@ -146,7 +146,7 @@ Hope this helps!"""
         """Ensure critical constants are properly exported."""
         assert DEFAULT_MAX_PAGES == 20
         assert CHAT_CONTEXT_MAX_CHARS == 750000
-        assert MAX_NATIVE_PDF_BYTES == 200 * 1024 * 1024
+        assert MAX_NATIVE_PDF_BYTES == 50 * 1024 * 1024
         assert MAX_CONCURRENT_TASKS >= 1
 
     def test_task_queue_configurable_and_graceful_shutdown(self):

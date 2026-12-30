@@ -28,7 +28,7 @@
       const docRefRegex = /(?:^|[\s*+])([\w.-]+\.(?:pdf|epub|txt))(?=[\s*+]|$|[.,!?;:])/gi;
       return html.replace(docRefRegex, (match, filename) => {
         const prefix = (match.startsWith(' ') || match.startsWith('*') || match.startsWith('+')) ? match[0] : '';
-        return `${prefix}<span class="source-capsule"><i class="fas fa-file-alt"></i> ${filename}</span>`;
+        return `${prefix}<cite>${filename}</cite>`;
       });
     }
 
@@ -47,7 +47,7 @@
       const pushCite = (_match, pageNum) => {
         const tok = `\x00CITE_${citeTokens.length}\x00`;
         citeTokens.push(
-          `<span class="chat-page-cite" data-jump-page="${pageNum}" role="button" tabindex="0" title="Sayfa ${pageNum}'e git"><i class="fas fa-bookmark"></i> Sayfa ${pageNum}</span>`
+          `<span class="chat-page-cite" data-jump-page="${pageNum}" role="button" tabindex="0" >s. ${pageNum}</span>`
         );
         return tok;
       };
@@ -60,11 +60,12 @@
 
     function parseMarkdown(text) {
       if (!text) return '';
+      const { text: prose, formulas } = takeFormulas(text);
       let html = '';
       if (window.marked && typeof window.marked.parse === 'function') {
-        html = window.marked.parse(text);
+        html = window.marked.parse(prose);
       } else {
-        html = esc(text).replaceAll('\n', '<br>');
+        html = esc(prose).replaceAll('\n', '<br>');
       }
 
       // Protect <pre>, <code>, and <a> blocks from regex citation/filename mutation
@@ -83,12 +84,25 @@
       }
 
       if (window.DOMPurify && typeof window.DOMPurify.sanitize === 'function') {
-        return window.DOMPurify.sanitize(html, { ADD_ATTR: ['data-jump-page', 'data-cite-quote'] });
+        const clean = window.DOMPurify.sanitize(html, { ADD_ATTR: ['data-jump-page', 'data-cite-quote'] });
+        return putFormulasBack(clean, formulas);
       }
       // Fail-safe: If DOMPurify is unavailable (CDN error / adblock), never output unsanitized marked HTML
       return esc(text).replaceAll('\n', '<br>');
     }
     window.parseMarkdown = parseMarkdown;
+
+    // An answer grows at its end. Paragraphs already on screen are left alone, so a long one stays
+    // smooth and text selected in it stays selected.
+    function drawAnswer(container, text) {
+      const next = document.createElement('template');
+      next.innerHTML = parseMarkdown(text);
+      const fresh = [...next.content.childNodes];
+      let same = 0;
+      while (same < fresh.length && container.childNodes[same]?.isEqualNode(fresh[same])) same++;
+      while (container.childNodes.length > same) container.lastChild.remove();
+      container.append(...fresh.slice(same));
+    }
 
     async function streamChatSSE(payload, callbacks = {}, externalSignal = null) {
       const response = await apiFetch('/api/chat/stream', {
@@ -119,7 +133,7 @@
         }
         callbacks.onSession?.({ book_loaded: true });
         callbacks.onToken?.(fbData.response || 'Yanıt alınamadı.');
-        callbacks.onDone?.({ aborted: false, mode_notice: fbData.mode_notice || '' });
+        callbacks.onDone?.({ aborted: false });
         return;
       }
 
@@ -198,23 +212,12 @@
     }
 
     // --- API & AI HELPERS ---
+    // Ayarların tek kaynağı sunucudur; anahtar tarayıcıya hiç gelmez, istekte kayıtlı olan kullanılır
     function getAISettings() {
       const settings = window.appSettings || {};
-      const provider = settings.ai_provider || _safeLsGet('ai_provider') || 'gemini';
-      let model = '';
-      if (provider === 'gemini') model = settings.gemini_model || _safeLsGet('gemini_model') || 'gemini-3.5-flash-lite';
-      else if (provider === 'ollama') model = settings.ollama_model || _safeLsGet('ollama_model') || '';
-      else if (provider === 'lmstudio') model = settings.lmstudio_model || _safeLsGet('lmstudio_model') || '';
-
-      const rawKey = settings.ai_api_key || _safeLsGet('ai_api_key') || '';
-      const cleanKey = (rawKey.includes('•') || rawKey.startsWith('••') || rawKey === '••••••••') ? '' : rawKey.trim();
-
-      return {
-        provider: provider,
-        apiKey: cleanKey,
-        baseUrl: settings.ai_base_url || _safeLsGet('ai_base_url') || '',
-        modelName: model
-      };
+      const provider = settings.ai_provider || '';
+      const models = { gemini: settings.gemini_model, ollama: settings.ollama_model, lmstudio: settings.lmstudio_model };
+      return { provider, apiKey: '', baseUrl: settings.ai_base_url || '', modelName: models[provider] || '' };
     }
 
     function safeHeaderVal(val) {
@@ -265,139 +268,29 @@
       }
     }
 
-    function updateAICascadeState(isCascadeActive, modelNameEl, modelBadge, modelHint) {
-      if (!modelNameEl) return;
-      const slotsList = document.getElementById('cascade-slots-list');
-      if (slotsList) {
-        slotsList.style.opacity = isCascadeActive ? '1' : '0.45';
-        slotsList.style.pointerEvents = isCascadeActive ? 'auto' : 'none';
-        slotsList.style.transition = 'opacity 0.25s ease';
-      }
-      if (isCascadeActive) {
-        modelNameEl.disabled = true;
-        modelNameEl.style.opacity = '0.55';
-        modelNameEl.style.cursor = 'not-allowed';
-        modelNameEl.style.background = 'var(--bg-hover)';
-        if (modelBadge) modelBadge.innerHTML = '<span style="color:var(--accent);"><i class="fas fa-layer-group"></i> Zincir Devrede</span>';
-        if (modelHint) modelHint.innerText = 'Kademeli model zinciri devrede olduğu için aşağıdaki kademeli sıra kullanılır.';
-      } else {
-        modelNameEl.disabled = false;
-        modelNameEl.style.opacity = '1';
-        modelNameEl.style.cursor = 'text';
-        modelNameEl.style.background = 'var(--paper)';
-        if (modelBadge) modelBadge.innerHTML = '<span style="color:#5f7a4f;"><i class="fas fa-check-circle"></i> Tekil Mod Aktif</span>';
-        if (modelHint) modelHint.innerText = 'Kademeli zincir kapalı; tüm işlemler için bu tekil model kullanılır.';
-      }
-    }
-
-    function getPreferredModelName(provider) {
-      const settings = window.appSettings || {};
-      if (provider === 'gemini') {
-        let gm = _safeLsGet('gemini_model') || settings.gemini_model || 'gemini-3.5-flash-lite';
-        if (!gm || gm === 'gemini-3.1-flash-lite-preview' || gm === 'gemini-1.5-flash-lite') {
-          gm = 'gemini-3.5-flash-lite';
-          _safeLsSet('gemini_model', gm);
-        }
-        return { value: gm, placeholder: 'gemini-3.5-flash-lite' };
-      }
-      if (provider === 'ollama') {
-        return {
-          value: _safeLsGet('ollama_model') || settings.ollama_model || '',
-          placeholder: 'Örn: llama3'
-        };
-      }
-      if (provider === 'lmstudio') {
-        return {
-          value: _safeLsGet('lmstudio_model') || settings.lmstudio_model || '',
-          placeholder: 'Örn: local-model'
-        };
-      }
-      return { value: '', placeholder: '' };
-    }
-
-    function updateAIProviderInputs(provider, cloudInputs, urlContainer, modelContainer, localWarning, modelNameEl) {
-      const isGemini = provider === 'gemini';
-      if (cloudInputs) cloudInputs.style.display = isGemini ? 'flex' : 'none';
-      if (urlContainer) urlContainer.style.display = isGemini ? 'none' : 'flex';
-      if (modelContainer) modelContainer.style.display = 'flex';
-      if (localWarning) localWarning.style.display = isGemini ? 'none' : 'block';
-
-      if (!modelNameEl) return;
-      const { value, placeholder } = getPreferredModelName(provider);
-      modelNameEl.value = value;
-      modelNameEl.placeholder = placeholder;
-    }
-
-    function updateAIUI() {
-      const providerEl = document.getElementById('set-ai-provider');
-      if (!providerEl) return;
-      const provider = providerEl.value;
-      const cloudInputs = document.getElementById('ai-cloud-inputs');
-      const urlContainer = document.getElementById('ai-url-container');
-      const modelContainer = document.getElementById('ai-model-container');
-      const localWarning = document.getElementById('ai-local-warning');
-      const modelNameEl = document.getElementById('set-ai-model-name');
-      const cascadeContainer = document.getElementById('ai-cascade-container');
-      const cascadeCheckbox = document.getElementById('set-gemini-cascade-mode');
-      const modelBadge = document.getElementById('ai-model-status-badge');
-      const modelHint = document.getElementById('ai-model-hint');
-
-      if (cascadeContainer) cascadeContainer.style.display = provider === 'gemini' ? 'flex' : 'none';
-      
-      const isCascadeActive = provider === 'gemini' && (!cascadeCheckbox || cascadeCheckbox.checked);
-
-      updateAICascadeState(isCascadeActive, modelNameEl, modelBadge, modelHint);
-      updateAIProviderInputs(provider, cloudInputs, urlContainer, modelContainer, localWarning, modelNameEl);
-    }
-
     let pendingBookReload = false;
 
     function updateLibraryZoneVisibility(hasItems) {
       const importZone = document.getElementById('import-zone');
       const mainContent = document.getElementById('main-content');
-      const controlsPanel = document.querySelector('.controls-panel');
-      const headerAddBtn = document.getElementById('header-add-book-btn');
-      const headerDivider = document.querySelector('.header-action-divider');
-      const compactAddBtn = document.getElementById('compact-add-book-btn');
-      const compactNav = document.getElementById('compact-nav');
-
       document.body.classList.toggle('is-library-empty', !hasItems);
       _safeLsSet('kutuphane_has_books', (window.allBooks && window.allBooks.length > 0) ? '1' : '0');
 
       if (hasItems) {
         if (importZone) importZone.style.display = 'none';
         if (mainContent) mainContent.style.display = 'block';
-        if (controlsPanel) controlsPanel.style.display = 'flex';
-        if (headerDivider) headerDivider.style.display = '';
-        if (headerAddBtn) {
-          headerAddBtn.style.display = 'inline-flex';
-          headerAddBtn.classList.remove('hidden');
-        }
-        if (compactAddBtn) {
-          compactAddBtn.style.display = 'inline-flex';
-          compactAddBtn.classList.remove('hidden');
-        }
         if (typeof window.syncUploadEmptyState === 'function') window.syncUploadEmptyState();
       } else {
         if (importZone) importZone.style.display = 'block';
         if (mainContent) mainContent.style.display = 'none';
-        if (controlsPanel) controlsPanel.style.display = 'none';
-        if (headerDivider) headerDivider.style.display = 'none';
-        if (headerAddBtn) {
-          headerAddBtn.style.display = 'none';
-          headerAddBtn.classList.add('hidden');
-        }
-        if (compactAddBtn) {
-          compactAddBtn.style.display = 'none';
-          compactAddBtn.classList.add('hidden');
-        }
-        if (compactNav) compactNav.classList.remove('visible');
       }
     }
 
+    const NO_PLACE = 999999; // elle bir yere konmamış kitap
+
     function mapBookRow(row) {
       return {
-        title: String(row['kitap_adi'] || '').trim(),
+        title: readableTitle(row['kitap_adi']),
         author: String(row['yazar'] || '').trim(),
         category: String(row['kategori'] || '').trim(),
         subcat: String(row['alt_kategori'] || '').trim(),
@@ -410,7 +303,9 @@
         collections: row['koleksiyonlar'] || [],
         okunulan_sayfa: Math.max(0, Number.parseInt(row['okunulan_sayfa'] ?? 0, 10) || 0),
         sayfa_sayisi: Number.parseInt(row['sayfa_sayisi'] || 0, 10),
-        dosya_boyutu: Number.parseInt(row['dosya_boyutu'] || 0, 10)
+        dosya_boyutu: Number.parseInt(row['dosya_boyutu'] || 0, 10),
+        added: String(row['ekleme_tarihi'] || ''),
+        place: Number(row['sira_numarasi'] ?? NO_PLACE)
       };
     }
 
@@ -425,7 +320,7 @@
       updateLibraryZoneVisibility(window.allBooks.length > 0 || uploadingCards.size > 0);
 
       buildCategoryTags();
-      updateStats();
+      renderContinueReading();
       render();
     }
 
@@ -473,10 +368,9 @@
         if (_safeLsGet('kutuphane_has_books') === '1') {
           const importZone = document.getElementById('import-zone');
           const mainContent = document.getElementById('main-content');
-          const controlsPanel = document.querySelector('.controls-panel');
           if (importZone) importZone.style.display = 'none';
           if (mainContent) mainContent.style.display = 'block';
-          if (controlsPanel) controlsPanel.style.display = 'flex';
+          reserveContinueReading();
         }
         if (typeof renderGridSkeletons === 'function') {
           renderGridSkeletons(8);
@@ -507,18 +401,15 @@
             updateLibraryZoneVisibility(true);
             buildCategoryTags();
             render();
-            if (typeof showToast === 'function') {
-              showToast('Çevrimdışı Kasa kataloğu yüklendi.', 'info');
-            }
+            showContinueFromDevice();
+            void noteServerLost();
             return;
           }
         }
         if (!window.allBooks || window.allBooks.length === 0) {
           updateLibraryZoneVisibility(uploadingCards.size > 0);
         }
-        if (typeof showToast === 'function') {
-          showToast("Kitaplar yüklenemedi: Sunucu bağlantısını kontrol edin.", "error");
-        }
+        if (!(await noteServerLost())) showToast('Kitaplar yüklenemedi. Sayfayı yenile; düzelmezse uygulamayı yeniden başlat.', 'error', 8000);
       } finally {
         window.isLoadingMore = false;
         if (pendingBookReload) {
@@ -533,22 +424,18 @@
       window.activeCategory = 'all';
       window.activeCollection = 'all';
       window.showOnlyFav = false;
-      const searchInput = document.getElementById('search-input');
-      if (searchInput) searchInput.value = '';
-      const catTrigger = document.getElementById('category-trigger');
-      if (catTrigger) catTrigger.textContent = 'Tüm Kategoriler';
-      const colTrigger = document.getElementById('collection-trigger');
-      if (colTrigger) colTrigger.textContent = 'Tüm Koleksiyonlar';
+      setSearchValue('');
+      void searchInsideBooks();
       if (typeof buildCategoryTags === 'function') buildCategoryTags();
       renderUpToBook(fileHash);
+      const title = (window.allBooks || []).find(b => b.hash === fileHash)?.title;
+      showToast(title ? `“${title}” zaten kitaplığında.` : 'Bu kitap zaten kitaplığında.', 'info', 5000);
       setTimeout(() => {
         const existingCard = document.getElementById(`book-${fileHash}`);
         if (existingCard) {
           existingCard.scrollIntoView({ behavior: 'smooth', block: 'center' });
-          existingCard.style.outline = '3px solid var(--accent)';
-          setTimeout(() => {
-            existingCard.style.outline = 'none';
-          }, 4000);
+          existingCard.classList.add('is-found');
+          setTimeout(() => existingCard.classList.remove('is-found'), 4000);
         }
       }, 150);
     }
@@ -659,7 +546,7 @@
         if (!holder.card.isConnected || holder.coverLoaded) return;
         const url = await renderPdfPreview(holder.file);
         if (url && holder.placeholder && !holder.coverLoaded) {
-          holder.placeholder.innerHTML = `<img src="${url}" alt="${esc(holder.filename)}" loading="lazy" onload="this.classList.add('loaded')">`;
+          holder.placeholder.innerHTML = `<img src="${url}" alt="${esc(holder.filename)}" onload="coverLoaded(this)">`;
         }
       }).catch(err => console.warn("Önizleme hatası:", err));
     }
@@ -670,9 +557,10 @@
       if (holder) holder.boundAt = Date.now();
     }
 
-    function failUpload(tempId, filename, message) {
+    // Eklenemeyen dosyanın kartı nedeniyle birlikte durur; kaldırmak ya da yeniden denemek kullanıcıya kalır.
+    // Toplu yüklemede kart kalkar, dosyalar şeritteki listede yazılır.
+    function failUpload(tempId, filename, message, { canRetry = false } = {}) {
       settleUpload(tempId, 'failed', filename, message);
-      if (!isBulkUpload() && typeof showToast === 'function') showToast(message, 'error', 5500);
       const holder = uploadingCards.get(tempId);
       if (!holder?.card?.isConnected) {
         removeUploadingCard(tempId, false, true);
@@ -681,7 +569,29 @@
       holder.card.classList.remove('uploading');
       holder.card.classList.add('is-upload-error');
       if (holder.label) holder.label.textContent = message;
-      setTimeout(() => removeUploadingCard(tempId, false), 3200);
+      if (isBulkUpload()) {
+        setTimeout(() => removeUploadingCard(tempId, false), 3200);
+        return;
+      }
+      showToast(`“${filename}” eklenemedi.`, 'error', 5500);
+      if (holder.badge) holder.badge.textContent = 'Eklenemedi';
+      const actions = document.createElement('p');
+      actions.className = 'upload-error-actions';
+      const addAction = (label, run) => {
+        const btn = document.createElement('button');
+        btn.type = 'button';
+        btn.textContent = label;
+        btn.addEventListener('click', run);
+        actions.append(btn);
+      };
+      if (canRetry && holder.file) {
+        addAction('Yeniden dene', () => {
+          removeUploadingCard(tempId, false, true);
+          handleFiles([holder.file]);
+        });
+      }
+      addAction('Kaldır', () => removeUploadingCard(tempId, false));
+      holder.label?.after(actions);
     }
 
     async function uploadFile(file, tempId) {
@@ -689,7 +599,7 @@
       formData.append('file', file);
 
       const placeholder = uploadingCards.get(tempId);
-      if (placeholder?.label) placeholder.label.textContent = 'Sunucuya aktarılıyor...';
+      if (placeholder?.label) placeholder.label.textContent = 'Yükleniyor';
 
       try {
         const response = await apiFetch('/api/upload', {
@@ -704,7 +614,7 @@
         }
         const result = await response.json().catch(() => ({}));
         if (!response.ok) {
-          failUpload(tempId, file.name, result?.detail || result?.error || `Yükleme reddedildi (${response.status})`);
+          failUpload(tempId, file.name, result?.detail || result?.error || 'Uygulama bu dosyayı alamadı. Yeniden dene.', { canRetry: !result?.detail });
           return;
         }
         if (result?.status === 'exists') {
@@ -715,14 +625,13 @@
         }
         if (result?.task_id && tempId) {
           bindUploadTask(result.task_id, tempId);
-          if (placeholder?.label) placeholder.label.textContent = 'Kuyruğa girdi...';
 
           const task = lastActiveTasks[result.task_id] || lastArchivedTasks[result.task_id];
           if (task) updateUploadCards({ [result.task_id]: task });
         }
       } catch (error) {
         console.error("Yükleme hatası:", error);
-        failUpload(tempId, file.name, 'Dosya yüklenirken sunucu bağlantısı kesildi.');
+        failUpload(tempId, file.name, 'Yüklenirken bağlantı koptu.', { canRetry: true });
       }
     }
 
@@ -769,20 +678,21 @@
       card.dataset.tempId = tempId;
       card.dataset.filename = filename || '';
       card.innerHTML = `
-    <div class="card-cover">
-      <div class="card-cat-badge uploading-stage-pill" id="ph-badge-${tempId}">Hazırlanıyor</div>
-      <div class="card-cover-placeholder" id="ph-img-${tempId}">${BOOK_ICON_LG}<span>${esc(filename)}</span></div>
+    <div class="card-shelf">
+      <div class="card-cover">
+        <div class="card-cover-placeholder" id="ph-img-${tempId}"><span>${esc(filename)}</span></div>
+      </div>
+      <div class="uploading-stage-pill" id="ph-badge-${tempId}"></div>
     </div>
     <div class="uploading-ink-track" aria-hidden="true">
       <div class="progress-bar"><span style="--progress:0.05; transform:scaleX(0.05);"></span></div>
     </div>
     <div class="card-body">
       <div class="card-title" id="ph-title-${tempId}">${esc(filename)}</div>
-      <div class="card-author" id="ph-author-${tempId}">Kuyruğa alındı...</div>
+      <div class="card-author" id="ph-author-${tempId}"></div>
       <div class="uploading-stage-caption">
-        <span class="progress-label">Bekliyor...</span>
+        <span class="progress-label">Sırada</span>
       </div>
-      <div class="card-summary" id="ph-summary-${tempId}">Belge içeriği okunuyor ve kütüphane için analiz ediliyor.</div>
     </div>
   `;
       const emptyState = document.getElementById('empty-state');
@@ -798,7 +708,6 @@
         badge: card.querySelector(`#ph-badge-${tempId}`),
         title: card.querySelector(`#ph-title-${tempId}`),
         author: card.querySelector(`#ph-author-${tempId}`),
-        summary: card.querySelector(`#ph-summary-${tempId}`),
         dedupeKey
       };
       uploadingCards.set(tempId, holder);
@@ -816,28 +725,25 @@
       let pdf = null;
       try {
         const buf = await file.arrayBuffer();
-        pdf = await pdfjsLib.getDocument({ data: buf }).promise;
+        pdf = await openPdf({ data: buf }).promise;
         const page = await pdf.getPage(1);
         const viewport = page.getViewport({ scale: 0.5 });
         const canvas = document.createElement('canvas');
-        const ctx = canvas.getContext('2d');
         canvas.width = viewport.width;
         canvas.height = viewport.height;
-        await page.render({ canvasContext: ctx, viewport }).promise;
+        await page.render({ canvas, viewport }).promise;
         return canvas.toDataURL('image/jpeg', 0.72);
       } catch (e) {
         console.error("Önizleme hatası:", e);
         return null;
       } finally {
-        if (pdf && typeof pdf.destroy === 'function') {
-          try { await pdf.destroy(); } catch (_) {}
-        }
+        await pdf?.loadingTask.destroy();
       }
     }
 
     function updateExistingTelegramCard(holder, message, percent) {
       if (!holder) return;
-      if (holder.label) holder.label.textContent = message || "Telegram'dan indiriliyor...";
+      if (holder.label) holder.label.textContent = message || 'İndiriliyor';
       if (holder.bar && percent !== undefined && percent !== null) {
         _setCardInkProgress(holder, Number.parseFloat(percent) || 0);
       }
@@ -846,22 +752,19 @@
     function initTelegramCardPlaceholder(placeholder, message, percent) {
       if (!placeholder) return;
       if (placeholder.badge) {
-        placeholder.badge.innerHTML = '<i class="fab fa-telegram-plane"></i> Telegram';
+        placeholder.badge.innerHTML = 'Telegram';
         placeholder.badge.style.background = 'var(--accent)';
         placeholder.badge.style.color = 'var(--on-accent)';
       }
       if (placeholder.author) {
-        placeholder.author.textContent = 'Telegram Belgesi';
-      }
-      if (placeholder.summary) {
-        placeholder.summary.textContent = 'Belge Telegram sunucularından indiriliyor, ardından analiz edilecek.';
+        placeholder.author.textContent = 'Telegram’dan geliyor';
       }
       const initialPct = (percent !== undefined && percent !== null)
         ? (Number.parseFloat(percent) || 0)
         : 10;
       _setCardInkProgress(placeholder, initialPct);
       if (placeholder.label) {
-        placeholder.label.textContent = message || "Telegram'dan indiriliyor...";
+        placeholder.label.textContent = message || 'İndiriliyor';
       }
     }
 
@@ -893,11 +796,11 @@
         const holder = uploadingCards.get(tempId);
         if (holder) {
           if (holder.badge) {
-            holder.badge.innerHTML = '<i class="fas fa-check-circle"></i> Zaten Kayıtlı';
+            holder.badge.innerHTML = 'Zaten var';
             holder.badge.style.background = 'var(--accent)';
             holder.badge.style.color = 'var(--on-accent)';
           }
-          if (holder.label) holder.label.textContent = 'Kütüphanede mevcut (Atlandı)';
+          if (holder.label) holder.label.textContent = 'Zaten kitaplığında';
           _setCardInkProgress(holder, 100);
           holder.card?.classList.add('is-upload-complete');
           setTimeout(() => removeUploadingCard(tempId, false), 1200);
@@ -931,13 +834,7 @@
     function applyTaskDataToCard(holder, td) {
       if (!td) return;
       if (td.kitap_adi && holder.title) holder.title.textContent = td.kitap_adi;
-      if (td.yazar && holder.author) holder.author.textContent = td.yazar;
-      if (td.ozet && holder.summary) holder.summary.textContent = td.ozet;
-      if (td.kategori && holder.badge) {
-        holder.badge.textContent = td.kategori;
-        holder.badge.style.background = '';
-        holder.badge.style.color = '';
-      }
+      if (holder.author) holder.author.textContent = knownAuthor({ author: td.yazar });
       if (td.dosya_hash && holder.placeholder && !holder.coverLoaded) {
         const img = new Image();
         img.src = `/thumbnails/${td.dosya_hash}.jpg?t=${Date.now()}`;
@@ -956,7 +853,7 @@
         if (holder.card) {
           holder.card.classList.add('is-upload-complete');
         }
-        if (holder.label) holder.label.textContent = task.log_message || 'Kütüphaneye eklendi';
+        if (holder.label) holder.label.textContent = 'Kitaplığa eklendi';
         _setCardInkProgress(holder, 100);
 
         // Yeni eklenen kitabın yer tutucu karttan gerçek karta kesintisiz yerleşmesi için konumunu kaydet
@@ -995,28 +892,16 @@
           }, 140);
         }
       } else if (task.status === 'error') {
-        settleUpload(tempId, 'failed', task.filename || holder.filename, task.log_message || '');
-        if (!holder.card.isConnected) {
-          removeUploadingCard(tempId, false, true);
-          return;
-        }
-        holder.card.classList.remove('uploading');
-        holder.card.classList.add('is-upload-error');
-        if (holder.label) holder.label.textContent = task.log_message || 'İşlem başarısız oldu';
-        if (holder.cleanupTimer) clearTimeout(holder.cleanupTimer);
-        holder.cleanupTimer = setTimeout(() => removeUploadingCard(tempId, false), isBulkUpload() ? 3200 : 8000);
+        if (holder.outcomeHandled) return;
+        holder.outcomeHandled = true;
+        failUpload(tempId, task.filename || holder.filename, task.log_message || 'Dosya okunamadı.');
       }
     }
 
     function updateSingleCardProgress(holder, task, tempId, taskId) {
       const pct = Math.max(5, task.percentage || 0);
       _setCardInkProgress(holder, pct);
-      if (holder.label) holder.label.textContent = task.log_message || 'İşleniyor...';
-      if (holder.badge && pct > 10 && !holder.card?.classList.contains('is-upload-complete')) {
-        if (pct >= 70) holder.badge.textContent = 'Kataloglanıyor';
-        else if (pct >= 50) holder.badge.textContent = 'AI Analizi';
-        else holder.badge.textContent = 'Metin Okunuyor';
-      }
+      if (holder.label && !holder.outcomeHandled) holder.label.textContent = getTaskPhaseLabel(pct, task.log_message);
 
       if (task.task_data) {
         applyTaskDataToCard(holder, task.task_data);
@@ -1030,7 +915,7 @@
       const holder = uploadingCards.get(tempId);
       if (holder) {
         if (holder.badge) {
-          holder.badge.innerHTML = '<i class="fab fa-telegram-plane"></i> Telegram';
+          holder.badge.innerHTML = 'Telegram';
           holder.badge.style.background = 'var(--accent)';
           holder.badge.style.color = 'var(--on-accent)';
         }
@@ -1049,7 +934,7 @@
         const isTg = task.logs?.some(l => l.message?.includes('Telegram')) ||
                      task.log_message?.includes('Telegram');
         if (isTg) {
-          placeholder.badge.innerHTML = '<i class="fab fa-telegram-plane"></i> Telegram';
+          placeholder.badge.innerHTML = 'Telegram';
           placeholder.badge.style.background = 'var(--accent)';
           placeholder.badge.style.color = 'var(--on-accent)';
         }
@@ -1161,7 +1046,8 @@
         showToast('Bu kayıt için silme kimliği bulunamadı.', 'warning');
         return;
       }
-      const ok = await (window.showAppConfirm ? window.showAppConfirm('Bu kitabı kalıcı olarak silmek istediğinize emin misiniz?', 'Kitabı Sil', 'Sil', true) : Promise.resolve(confirm('Bu kitabı kalıcı olarak silmek istediğinize emin misiniz?')));
+      const title = (window.allBooks || []).find(b => b.hash === hash)?.title;
+      const ok = await showAppConfirm('Kitap, notları ve yer imleriyle birlikte silinir. Bu geri alınamaz.', title ? `“${title}” silinsin mi?` : 'Kitap silinsin mi?', 'Sil');
       if (!ok) return;
 
       try {
@@ -1174,7 +1060,7 @@
         }
 
         if (response?.ok || result.status === 'deleted' || result.success === true) {
-          addChatMessage('ai', 'Kitap sistemden silindi.');
+          showToast('Kitap silindi.', 'success');
           // Listeyi anında güncelle
           window.allBooks = (window.allBooks || []).filter(b => b.hash !== hash);
           updateStats();
@@ -1182,28 +1068,27 @@
           closeModalDirect();
           updateLibraryZoneVisibility((window.allBooks && window.allBooks.length > 0) || uploadingCards.size > 0);
         } else {
-          const msg = result.message || result.status || response?.statusText || 'Bilinmeyen hata.';
-          addChatMessage('ai', `Silme işlemi başarısız oldu: ${msg}`);
+          showToast(`Kitap silinemedi. ${result.detail || result.message || 'Yeniden dene.'}`, 'error');
         }
       } catch (error) {
         console.error("Silme hatası:", error);
-        addChatMessage('ai', "Silme işlemi başarısız oldu. Sunucuya ulaşılamadı.");
+        if (!(await noteServerLost())) showToast('Kitap silinemedi. Yeniden dene.', 'error');
       }
     }
 
     function updateFavoriteCardDOM(card, isFav) {
       const heartIconWrap = card.querySelector('.btn-favorite-card');
       if (heartIconWrap) {
-        heartIconWrap.innerHTML = isFav
-          ? `<i class="fas fa-heart" style="color: var(--danger); font-size: 1.1rem;"></i>`
-          : `<i class="far fa-heart" style="color: var(--paper); font-size: 1.1rem;"></i>`;
-        heartIconWrap.title = isFav ? 'Favorilerden Çıkar' : 'Favorilere Ekle';
+        setFavoriteButton(heartIconWrap, isFav);
         if (isFav) {
           heartIconWrap.classList.remove('heart-pulse');
           heartIconWrap.getBoundingClientRect();
           heartIconWrap.classList.add('heart-pulse');
         }
       }
+      const book = (window.allBooks || []).find(b => b.hash === card.dataset.hash);
+      const meta = card.querySelector('.card-author');
+      if (book && meta) meta.innerHTML = cardMetaHtml(book);
       if (showOnlyFav && !isFav) {
         card.classList.remove('fadeOut');
         if (typeof render === 'function') render();
@@ -1213,17 +1098,14 @@
     function updateFavoriteModalBtn(hash, isFav) {
       const modalFavBtn = document.getElementById('btn-modal-fav');
       if (modalFavBtn && window.currentModalHash === hash) {
-        modalFavBtn.className = isFav ? 'btn-modal-fav is-fav' : 'btn-modal-fav';
-        modalFavBtn.innerHTML = isFav
-          ? '<i class="fas fa-heart"></i> Favorilerden Çıkar'
-          : '<i class="far fa-heart"></i> Favorilere Ekle';
+        modalFavBtn.textContent = isFav ? 'Favorilerden çıkar' : 'Favorilere ekle';
       }
     }
 
     async function toggleFavorite(hash) {
       try {
         const res = await apiFetch(`/api/books/${hash}/favorite`, { method: 'PATCH' });
-        if (!res?.ok) return;
+        if (!res?.ok) throw new Error(`HTTP ${res?.status}`);
         const data = await res.json();
         const book = (window.allBooks || []).find(b => b.hash === hash);
         if (!book) return;
@@ -1239,6 +1121,7 @@
         }
       } catch (err) {
         console.error("Favori güncellenemedi:", err);
+        if (!(await noteServerLost())) showToast('Favori değişmedi. Yeniden dene.', 'error');
       }
     }
 
@@ -1261,10 +1144,10 @@
         });
         
         await navigator.clipboard.writeText(md);
-        showToast('Koleksiyon listesi Markdown formatında panoya kopyalandı!', 'success');
+        showToast('Kitap listesi kopyalandı.', 'success');
       } catch (e) {
         console.error('Koleksiyon kopyalama hatası:', e);
-        showToast('Kopyalama sırasında hata oluştu.', 'error');
+        showToast('Liste kopyalanamadı.', 'error');
       }
     }
 
@@ -1285,91 +1168,20 @@
           if (!res) return;
           const result = await res.json().catch(() => ({}));
           if (res.ok) {
-            showToast(`Koleksiyon başarıyla içe aktarıldı! (${result.added_books} kitap eşleşti)`, 'success');
+            showToast(`Koleksiyon alındı. Kitaplığındaki ${result.added_books} kitap içine eklendi.`, 'success');
             if (typeof loadCollectionsFromAPI === 'function') await loadCollectionsFromAPI();
             if (typeof loadBooksFromAPI === 'function') await loadBooksFromAPI();
-            if (colTargetHash && typeof openColModal === 'function') openColModal(colTargetHash);
+            if (typeof openColModal === 'function') openColModal(window.colTargetHash);
           } else {
-            showToast('Hata: ' + result.detail, 'error');
+            showToast(`Koleksiyon alınamadı: ${result.detail || 'dosya okunamadı'}`, 'error');
           }
         } catch (err) {
           console.error('Koleksiyon içe aktarma hatası:', err);
-          showToast('Yükleme hatası.', 'error');
+          showToast('Koleksiyon alınamadı: sunucuya ulaşılamıyor.', 'error');
         }
       };
       input.click();
     }
-
-    async function syncLibrary() {
-      const btn = document.getElementById('btn-sync');
-      const icon = document.getElementById('sync-icon');
-      if (btn) btn.disabled = true;
-      if (icon) icon.className = 'fas fa-sync-alt fa-spin';
-
-      try {
-        const wfPathEl = document.getElementById('set-watchfolder-path');
-        const wfEnabledEl = document.getElementById('set-watchfolder-enabled');
-        if (wfPathEl) {
-          const curPath = wfPathEl.value.trim();
-          const savedPath = String(window.appSettings?.watchfolder_path || '').trim();
-          const curEnabled = Boolean(wfEnabledEl?.checked);
-          const savedEnabled = Boolean(window.appSettings?.watchfolder_enabled);
-          if ((curPath !== savedPath || curEnabled !== savedEnabled) && (curPath !== '' || savedPath !== '')) {
-            const saveRes = await apiFetch('/api/settings', {
-              method: 'POST',
-              headers: { 'Content-Type': 'application/json' },
-              body: JSON.stringify({
-                watchfolder_path: curPath,
-                watchfolder_enabled: curEnabled,
-              }),
-            });
-            if (saveRes?.ok) {
-              window.appSettings = {
-                ...(window.appSettings || {}),
-                watchfolder_path: curPath,
-                watchfolder_enabled: curEnabled,
-              };
-            }
-          }
-        }
-
-        const response = await apiFetch('/api/books/sync', {
-          method: 'POST'
-        });
-        if (!response?.ok) {
-          throw new Error('Eşitleme hatası');
-        }
-        const result = await response.json();
-        const count = result.enqueued_count || 0;
-
-        await loadBooksFromAPI();
-
-        if (count > 0) {
-          // Etkinlik merkezini düzenli köken animasyonuyla aç
-          const opsCenter = document.getElementById('ops-center');
-          if (opsCenter && !opsCenter.classList.contains('active') && typeof toggleOps === 'function') {
-            toggleOps();
-          } else if (opsCenter) {
-            opsCenter.classList.add('active');
-            if (typeof flushOpsBodyIfDirty === 'function') flushOpsBodyIfDirty();
-          }
-
-          showToast(`Klasörler tarandı: ${count} yeni kitap analiz kuyruğuna eklendi!`, 'info', 5000);
-        } else if (result.watchfolder_path) {
-          showToast(`İzleme klasörü (${result.watchfolder_path}) ve kütüphane dizini kontrol edildi. Yeni dosya bulunamadı.`, 'info', 4500);
-        } else {
-          showToast("Kütüphane dizini kontrol edildi. Özel bir klasörü eşitlemek için Ayarlar > İzlenecek Klasör Yolu'nu belirleyebilirsiniz.", 'info', 5000);
-        }
-      } catch (err) {
-        console.error("Eşitleme hatası:", err);
-        showToast('Kütüphane eşitlenirken bir hata oluştu.', 'error');
-      } finally {
-        if (btn) btn.disabled = false;
-        if (icon) icon.className = 'fas fa-sync-alt';
-      }
-    }
-
-    window.syncLibrary = syncLibrary;
 
     // --- TELEGRAM INTEGRATION API HELPERS ---
     async function apiTelegramStatus() {
@@ -1500,8 +1312,6 @@
     }
 
     async function fetchTasksFromAPI() {
-      const icon = document.getElementById('ops-refresh-icon');
-      if (icon) icon.classList.add('fa-spin');
       const askedAt = Date.now();
       try {
         const res = await apiFetch('/api/tasks');
@@ -1518,10 +1328,6 @@
         dropForgottenUploadCards(askedAt);
       } catch (e) {
         console.warn('fetchTasksFromAPI hatası:', e);
-      } finally {
-        if (icon) {
-          setTimeout(() => icon.classList.remove('fa-spin'), 400);
-        }
       }
     }
 

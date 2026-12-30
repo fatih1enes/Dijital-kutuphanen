@@ -41,8 +41,8 @@ if __name__ == "__main__":
         print(" * Guvenlik Durumu:    [AKTIF] Sifre korumasi devrede.")
     else:
         print(" * Guvenlik Durumu:    [SERBEST/YEREL] Sifre henuz belirlenmedi.")
-        print("   (Telefondan baglanmak icin web'de Ayarlar > Guvenlik & Telefon")
-        print("    sekmesinden kolayca erisim sifresi belirleyebilirsiniz.)")
+        print("   (Telefondan baglanmak icin web'de Ayarlar > Telefon bolumunden")
+        print("    giris sifresi belirleyebilirsin.)")
     print("=" * 62 + "\n")
 
     if os.getenv("AUTO_OPEN_BROWSER", "True").lower() == "true":

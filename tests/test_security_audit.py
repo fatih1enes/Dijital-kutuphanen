@@ -27,7 +27,7 @@ def make_mock_request(
         "type": "http",
         "method": method,
         "path": path,
-        "headers": [(b"host", b"example.com"), (b"accept", b"application/json")],
+        "headers": [(b"host", b"localhost:8000"), (b"accept", b"application/json")],
         "client": (client_host, 12345),
         "session": {},
     }
@@ -260,6 +260,7 @@ const sandbox = {{
 sandbox.window = sandbox;
 sandbox.globalThis = sandbox;
 vm.runInNewContext(fs.readFileSync('static/js/state.js', 'utf8'), sandbox, {{ filename: 'state.js' }});
+vm.runInNewContext(fs.readFileSync('static/js/formulas.js', 'utf8'), sandbox, {{ filename: 'formulas.js' }});
 vm.runInNewContext(fs.readFileSync('static/js/api.js', 'utf8'), sandbox, {{ filename: 'api.js' }});
 
 const payloads = {json.dumps(xss_payloads)};

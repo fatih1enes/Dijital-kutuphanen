@@ -114,7 +114,7 @@ if ($popplerOK) {
     Write-Skip "Poppler zaten kurulu, atlanıyor."
 } else {
     Write-Host "    Poppler indiriliyor (GitHub)..." -ForegroundColor Gray
-    $popplerUrl = "https://github.com/oschwartz10612/poppler-windows/releases/download/v24.08.0-0/Release-24.08.0-0.zip"
+    $popplerUrl = "https://github.com/oschwartz10612/poppler-windows/releases/download/v26.09.0-0/Release-26.09.0-0.zip"
     $zipPath    = Join-Path $env:TEMP "poppler.zip"
 
     try {

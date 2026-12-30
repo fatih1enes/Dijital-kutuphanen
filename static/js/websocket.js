@@ -22,38 +22,59 @@ function debouncedLoadBooksWs() {
   }, wait);
 }
 
+// ─── UYGULAMAYA ULAŞILAMIYOR ───
+// Tek bildirim: kopunca çıkar, bağlantı gelene dek durur. Telefon ekranı kapanıp açılınca olan
+// kısa kopmalar söylenmez.
+const LOST_NOTICE_WAIT_MS = 5000;
+let lostNotice = null;
+let lostNoticeTimer = null;
+
+async function isServerReachable() {
+  try {
+    return (await fetch('/health', { cache: 'no-store', signal: AbortSignal.timeout(4000) })).status < 500;
+  } catch (_err) {
+    return false;
+  }
+}
+
+// Bir istek yanıtsız kalınca çağrılır. true dönerse kullanıcıya nedeni söylenmiştir, ayrıca hata yazılmaz.
+const isServerLost = () => Boolean(lostNotice) && window._wsConnectionState !== 'online';
+
+async function noteServerLost() {
+  if (!isServerLost() && await isServerReachable()) return false;
+  if (lostNotice?.isShown()) lostNotice.nudge();
+  else lostNotice = showToast('Uygulamaya ulaşılamıyor. Bilgisayarda açık olduğundan emin ol; bağlantı gelince kendiliğinden devam eder.', 'warning', 0);
+  return true;
+}
+window.noteServerLost = noteServerLost;
+
+function syncLostNotice(status) {
+  if (status !== 'online') {
+    lostNoticeTimer ||= setTimeout(() => {
+      lostNoticeTimer = null;
+      if (!document.hidden && window._wsConnectionState !== 'online' && !lostNotice) void noteServerLost();
+    }, LOST_NOTICE_WAIT_MS);
+    return;
+  }
+  clearTimeout(lostNoticeTimer);
+  lostNoticeTimer = null;
+  if (!lostNotice) return;
+  lostNotice.dismiss();
+  lostNotice = null;
+  showToast('Bağlantı geri geldi.', 'success', 2500);
+  // Kopukken yarım kalan ekranlar tazelenir
+  void loadBooksFromAPI();
+  void loadContinueReading();
+  if (window.currentView === 'stats') void loadStats();
+  document.querySelector('.reader-error [data-yeniden]')?.click();
+}
+
 function setLogsConnectionStatus(status) {
   const prev = window._wsConnectionState;
   window._wsConnectionState = status;
+  syncLostNotice(status);
 
-  const indicator = document.getElementById('logs-status-indicator');
-  const text = document.getElementById('logs-status-text');
-  if (indicator && text) {
-    indicator.className = `logs-status-pill status-${status}`;
-    if (status === 'online') {
-      text.textContent = 'Canlı';
-    } else if (status === 'reconnecting') {
-      text.textContent = 'Yeniden bağlanıyor…';
-    } else {
-      text.textContent = 'Çevrimdışı';
-    }
-  }
-
-  const labelText = status === 'online'
-    ? 'Canlı'
-    : (status === 'reconnecting' ? 'Yeniden bağlanıyor…' : 'Çevrimdışı');
-
-  const opsWs = document.getElementById('ops-ws-status');
-  if (opsWs) opsWs.textContent = labelText;
-
-  const emptyWs = document.getElementById('ops-empty-ws-status');
-  if (emptyWs) emptyWs.textContent = labelText;
-
-  const livePulse = document.getElementById('ops-live-pulse');
-  if (livePulse && !livePulse.classList.contains('pulse-active')) {
-    const pulseCls = status === 'online' ? 'idle' : (status === 'reconnecting' ? 'reconnecting' : 'offline');
-    livePulse.className = `ops-live-pulse ops-header-indicator pulse-${pulseCls}`;
-  }
+  if (typeof refreshOpsSystemStrip === 'function') refreshOpsSystemStrip();
 
   const opsToggle = document.getElementById('ops-toggle');
   if (opsToggle) {

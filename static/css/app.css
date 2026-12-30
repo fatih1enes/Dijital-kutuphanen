@@ -1,14 +1,17 @@
 /**
  * Dijital Kütüphane — Referans CSS Katman Giriş Noktası
- * Not: `templates/kutuphane.html` ve `templates/login.html` paralel yükleme için
- * `<style>@layer a11y, legacy, tokens, design, motion;</style>` sonrasında bu 4 dosyayı doğrudan linkler.
- * Katman önceliği (düşükten yükseğe): a11y -> legacy -> tokens -> design -> motion
+ * Not: `templates/kutuphane.html` paralel yükleme için
+ * `<style>@layer a11y, legacy, tokens, design, library, reader, panels, motion;</style>` sonrasında bu 7 dosyayı doğrudan linkler.
+ * Katman önceliği (düşükten yükseğe): a11y -> legacy -> tokens -> design -> library -> reader -> panels -> motion
  * (`!important` önceliği ters olduğu için `a11y` katmanı tüm diğer katmanlardaki `!important` kurallarını ezer.)
  */
 
-@layer a11y, legacy, tokens, design, motion;
+@layer a11y, legacy, tokens, design, library, reader, panels, motion;
 
-@import url("./style.css?v=2026123003");
-@import url("./tokens.css?v=2026123003");
-@import url("./design.css?v=2026123003");
-@import url("./motion.css?v=2026123003");
+@import url("./style.css");
+@import url("./tokens.css");
+@import url("./design.css");
+@import url("./library.css");
+@import url("./reader.css");
+@import url("./panels.css");
+@import url("./motion.css");

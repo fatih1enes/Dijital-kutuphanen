@@ -133,7 +133,7 @@ async def telegram_sync(
 
     return {
         "status": "started",
-        "message": "Telegram senkronizasyonu arka planda başlatıldı. İlerlemeyi canlı izleyebilirsiniz.",
+        "message": "Kitaplar indiriliyor. Ne kadarının geldiğini Etkinlik'te görebilirsin.",
     }
 
 

@@ -209,6 +209,15 @@ class SettingsUpdateRequest(BaseModel):
     model_config = {"extra": "allow"}
 
 
+class AIConnectionTestRequest(BaseModel):
+    """Values to try before they are saved; empty ones fall back to the saved settings."""
+
+    ai_provider: str | None = Field(None, max_length=50)
+    ai_api_key: str | None = Field(None, max_length=500)
+    ai_base_url: str | None = Field(None, max_length=500)
+    model: str | None = Field(None, max_length=100)
+
+
 class TelegramSendCodeRequest(BaseModel):
     """Request model for requesting Telegram auth code."""
 

@@ -191,11 +191,18 @@ def _resolve_forwarded_client_ip(
     return last_trusted
 
 
-def _is_local_request(request: Request) -> bool:
-    """Check if request physically originates from direct localhost socket (never via proxy)."""
+def _is_local_request(request: Request | WebSocket) -> bool:
+    """Check if request physically originates from direct localhost socket (never via proxy).
+
+    The address must be a local one too: a website can point its own name at 127.0.0.1
+    (DNS rebinding), and the reader's browser would then fetch the library on its behalf.
+    """
     if not request.client or not request.client.host:
         return False
     if not _is_local_host(request.client.host):
+        return False
+    host = request.headers.get("host")
+    if host and not _is_host_private_or_local(_extract_host_name(host)):
         return False
     if _is_trust_proxy_enabled():
         if _is_trusted_proxy_host(request.client.host) or _has_proxy_forwarding_headers(

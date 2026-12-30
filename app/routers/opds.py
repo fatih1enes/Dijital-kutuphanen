@@ -247,7 +247,7 @@ async def opds_root(request: Request) -> Response:
     <title>Favori Kitaplarım</title>
     <id>urn:dijital-kutuphane:opds:nav:favorites</id>
     <updated>{_format_iso()}</updated>
-    <content type="text">Yıldızladığınız favori kitaplar</content>
+    <content type="text">Favori kitapların</content>
     <link rel="subsection" href="{base}/opds/favorites.xml" type="{OPDS_ACQ_MIME}" />
   </entry>
   <entry>
@@ -261,7 +261,7 @@ async def opds_root(request: Request) -> Response:
     <title>Koleksiyonlar</title>
     <id>urn:dijital-kutuphane:opds:nav:collections</id>
     <updated>{_format_iso()}</updated>
-    <content type="text">Oluşturduğunuz özel okuma listeleri ve koleksiyonlar</content>
+    <content type="text">Koleksiyonların</content>
     <link rel="subsection" href="{base}/opds/collections.xml" type="{OPDS_NAV_MIME}" />
   </entry>"""
 

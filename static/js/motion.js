@@ -217,7 +217,8 @@
       duration = 280,
       spring = false,
       selector = null,
-      newlyRevealed = []
+      newlyRevealed = [],
+      reveal = { limit: 12, step: 22, y: 12, duration: 280 }
     } = opts;
 
     let elements = [];
@@ -312,7 +313,7 @@
         const r = el.getBoundingClientRect();
         return r.width && r.bottom >= -120 && r.top <= vh + 200;
       });
-      stagger(visibleNew, { limit: 12, step: 22, y: 12, duration: 280 });
+      stagger(visibleNew, reveal);
     }
   }
 

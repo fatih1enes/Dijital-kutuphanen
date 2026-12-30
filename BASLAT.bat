@@ -56,6 +56,7 @@ echo Bu islem internet baglantiniza bagli olarak 1-2 dakika surebilir.
 "%VENV_DIR%\Scripts\python.exe" -m pip install --upgrade pip >nul 2>&1
 "%VENV_DIR%\Scripts\python.exe" -m pip install -r "%~dp0requirements.txt"
 if errorlevel 1 goto PIPERROR
+copy /y "%~dp0requirements.txt" "%VENV_DIR%\kurulu_paketler.txt" >nul
 echo.
 echo [OK] Kurulum basariyla tamamlandi!
 echo.
@@ -66,16 +67,22 @@ echo [1/2] Sanal ortam kontrol ediliyor...
 call "%VENV_DIR%\Scripts\activate.bat" >nul 2>&1
 if errorlevel 1 goto ACTIVATEERROR
 
-:: Kritik calisma zamani kutuphanelerinin varligini dogrula (eksik veya yeni paket kontrolu)
-"%VENV_DIR%\Scripts\python.exe" -c "import fastapi, uvicorn, telethon, aiosqlite, google.genai, openai, pdfplumber, pdf2image, pytesseract, pydantic, PIL, pypdfium2, defusedxml, edge_tts, fastapi_cache, dotenv, httpx, itsdangerous" >nul 2>&1
-if errorlevel 1 (
-    echo [GUNCELLEME] Eksik veya yeni eklenen kutuphaneler tespit edildi!
-    echo Paketler yukleniyor...
-    "%VENV_DIR%\Scripts\python.exe" -m pip install -r "%~dp0requirements.txt"
-    if errorlevel 1 goto PIPERROR
+:: Paket listesi son kurulumdan beri degistiyse kutuphaneleri yenile
+fc /b "%~dp0requirements.txt" "%VENV_DIR%\kurulu_paketler.txt" >nul 2>&1
+if not errorlevel 1 goto BASLAT_UYGULAMA
+echo [GUNCELLEME] Kutuphaneler guncelleniyor. Bu islem 1-2 dakika surebilir...
+"%VENV_DIR%\Scripts\python.exe" -m pip install -r "%~dp0requirements.txt"
+if not errorlevel 1 (
+    copy /y "%~dp0requirements.txt" "%VENV_DIR%\kurulu_paketler.txt" >nul
     echo [OK] Kutuphaneler basariyla guncellendi!
     echo.
+    goto BASLAT_UYGULAMA
 )
+:: Internet yoksa ve eldeki paketler yetiyorsa uygulama yine acilir; guncelleme bir sonraki acilista denenir
+"%VENV_DIR%\Scripts\python.exe" -c "import fastapi, uvicorn, telethon, aiosqlite, google.genai, openai, pdfplumber, pdf2image, pytesseract, pydantic, PIL, pypdfium2, defusedxml, edge_tts, fastapi_cache, dotenv, httpx2, itsdangerous" >nul 2>&1
+if errorlevel 1 goto PIPERROR
+echo [UYARI] Kutuphaneler guncellenemedi, eldeki surumlerle aciliyor.
+echo.
 
 :BASLAT_UYGULAMA
 echo [2/2] Dijital Kutuphane baslatiliyor...

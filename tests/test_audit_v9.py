@@ -104,7 +104,7 @@ class TestAuditV9Enhancements:
         from app.main import app
 
         client = TestClient(app)
-        with client.websocket_connect("/ws") as ws:
+        with client.websocket_connect("ws://localhost/ws") as ws:
             ws.send_text(json.dumps({"type": "ping"}))
             reply_text = ws.receive_text()
             reply = json.loads(reply_text)

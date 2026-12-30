@@ -4,7 +4,7 @@ import asyncio
 import json
 import os
 
-import httpx
+import httpx2
 import pytest
 
 import app.constants as constants
@@ -160,8 +160,8 @@ async def test_single_book_endpoint():
                 "dosya_yolu": "C:/gizli/tek.epub",
             }
         )
-    transport = httpx.ASGITransport(app=fastapi_app, client=("127.0.0.1", 1234))
-    async with httpx.AsyncClient(transport=transport, base_url="http://localhost") as client:
+    transport = httpx2.ASGITransport(app=fastapi_app, client=("127.0.0.1", 1234))
+    async with httpx2.AsyncClient(transport=transport, base_url="http://localhost") as client:
         found = await client.get(f"/api/books/{file_hash}")
         assert found.status_code == 200
         assert found.json()["dosya_adi"] == "tek.epub"

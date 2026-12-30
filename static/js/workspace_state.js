@@ -14,11 +14,16 @@
     let activeNavDrawerTab = 'outline';
     let thumbLazyObserver = null;
     let epubFootnotesMap = {};
-    let docTypographyPrefs = { font: 'serif', lineHeight: '1.78', maxWidth: '740px' };
+    let docTypographyPrefs = { font: 'serif', lineHeight: '1.68', maxWidth: '740px', size: 1 };
     try {
       const savedTypo = JSON.parse(localStorage.getItem('doc_reader_typography') || 'null');
       if (savedTypo && typeof savedTypo === 'object') {
         docTypographyPrefs = { ...docTypographyPrefs, ...savedTypo };
+        // Steps offered by earlier versions
+        const renamed = { '1.78': '1.68', '2.05': '1.9', '580px': '620px', '920px': '900px' };
+        for (const key of ['lineHeight', 'maxWidth']) {
+          docTypographyPrefs[key] = renamed[docTypographyPrefs[key]] || docTypographyPrefs[key];
+        }
       }
     } catch (_typoErr) {}
     let isSpeaking = false;
@@ -31,20 +36,14 @@
 
     const READER_SURFACES = ['normal', 'sepia', 'eink', 'chromaguard'];
     let currentReaderSurfaceMode = 'normal';
-    try {
-      currentReaderSurfaceMode = localStorage.getItem('pdf_reader_surface_mode') || 'normal';
-    } catch (e) {}
 
     let copyChatBtnTimeout = null;
-    let lastChatFlex = null;
-    let lastPdfFlex = null;
-    let workspaceChatPaneTimer = null;
 
     // PDF & Document Viewer State
     let pdfRenderedPages = {};
     let pdfRenderTasks = {};
     let pdfActiveNoteColorClass = 'yellow';
-    let pdfActiveNoteColorHex = '#e8dca0';
+    let pdfActiveNoteColorHex = '#f3dc92';
     let pdfDoc = null;
     let pdfPageNum = 1;
     let pdfPageCount = 0;
@@ -53,6 +52,7 @@
     let pdfPendingPageNum = null;
     let pdfIsFitWidth = false;
     let pdfIsFitHeight = false;
+    let pdfIsComfort = false; // boyu kullanıcı seçmedi: rahat okunan boy, pencereye sığdığı kadar
     let saveProgressDebounceTimer = null;
 
     // Page renders: nearest page first, and only a few at once (see pumpPageRenders)
@@ -72,6 +72,8 @@
     let pendingProgress = null;
     let lastSyncedProgress = null;
     let pdfRestoreRatio = null;
+    let pdfWayBackOnOpen = null; // sayfası belli bir bağlantıyla açılan kitapta, daha önce kalınan sayfa
+    let pdfFindOnOpen = null; // kitaplık aramasından gelinen kelimeler
     let readingPositionReady = false;
     let readingPositionTimer = null;
     let pdfIsSpreadMode = false;
@@ -83,22 +85,17 @@
     let pdfHighlights = {};
     let pdfNotes = {};
     let pdfSelectedText = "";
-    let pdfSelectionRanges = [];
+    let pdfSelectionParts = []; // [{ page, text, coords }]: seçimin her sayfaya düşen payı
     let pdfActiveHighlightIdForNote = null;
+    let pdfTouchedHighlight = null; // { page, id }: üstüne basılan çizgi; seçim çubuğu onu düzenler
 
-    const activeTextLayersMap = new Map();
-    const pageGeometryCache = new Map();
-    let selectionChangeAbortController = null;
-    let prevSelectionRange = null;
     let isUserSelectingText = false;
-    let selectionDragState = null;
     let selectionCheckTimer = null;
 
     // Prefetch, Zoom & Scroll State
-    const PDFJS_VENDOR_BASE = '/static/vendor/pdfjs/';
-    const PDFJS_CDN_BASE = PDFJS_VENDOR_BASE;
-    if (window.pdfjsLib && !window.pdfjsLib.GlobalWorkerOptions.workerSrc) {
-      window.pdfjsLib.GlobalWorkerOptions.workerSrc = `${PDFJS_VENDOR_BASE}pdf.worker.min.js?v=2026123003`;
+    const PDFJS_BASE = '/static/vendor/pdfjs/';
+    if (window.pdfjsLib) {
+      window.pdfjsLib.GlobalWorkerOptions.workerSrc = `${PDFJS_BASE}pdf.worker.min.mjs?v=${document.documentElement.dataset.surum}`;
     }
     const pdfPrefetchCache = new Map();
     let zoomWillChangeTimer = null;
@@ -141,44 +138,25 @@
         citePop.setAttribute('aria-hidden', 'true');
         return true;
       }
-      const typoPop = document.getElementById('doc-typography-popover');
-      if (typoPop && typoPop.style.display !== 'none') {
-        typoPop.style.display = 'none';
-        document.getElementById('pdf-typography-btn')?.classList.remove('active');
-        return true;
-      }
-      const exportMenu = document.getElementById('workspace-export-menu');
-      if (exportMenu && exportMenu.style.display === 'block') {
-        exportMenu.style.display = 'none';
-        return true;
-      }
-      const appearanceSheet = document.getElementById('mobile-appearance-sheet');
-      if (appearanceSheet && appearanceSheet.classList.contains('open')) {
-        toggleMobileAppearanceSheet();
+      if (closeReaderPops()) return true;
+      if (document.getElementById('pdf-floating-bar')?.classList.contains('active')) {
+        clearSelection();
         return true;
       }
       if (typeof isPdfSearchOpen !== 'undefined' && isPdfSearchOpen) {
         closePdfSearch({ restoreFocus: true });
         return true;
       }
-      const tocSidebar = document.getElementById('pdf-toc-sidebar');
-      if (tocSidebar && tocSidebar.classList.contains('open')) {
-        toggleTocSidebar();
+      if (openReaderSide()) {
+        setReaderSide(null);
         return true;
       }
-      const notesSidebar = document.getElementById('pdf-notes-sidebar');
-      if (notesSidebar && notesSidebar.classList.contains('open')) {
-        toggleNotesSidebar();
+      if (isAskOpen()) {
+        toggleWorkspaceChatPane(false);
         return true;
       }
-      const chatPane = document.getElementById('workspace-chat-pane');
-      if (isMobileReaderViewport() && chatPane && !chatPane.classList.contains('collapsed')) {
-        toggleWorkspaceChatPane();
-        return true;
-      }
-      const floatingBar = document.getElementById('pdf-floating-bar');
-      if (floatingBar && floatingBar.classList.contains('active')) {
-        clearSelection();
+      if (isSpeaking) {
+        stopNeuralTTS();
         return true;
       }
       return false;
@@ -190,24 +168,24 @@
       if (pageInput) {
         const maxPg = Math.max(1, pdfPageCount || 1);
         pageInput.value = pdfPageNum;
+        pageInput.style.setProperty('--hane', String(pdfPageNum).length);
         pageInput.max = String(maxPg);
         pageInput.setAttribute('aria-valuemax', String(maxPg));
       }
       const countEl = document.getElementById('pdf-page-count');
-      if (countEl) countEl.textContent = pdfPageCount || '-';
+      if (countEl) countEl.textContent = pdfPageCount || '–';
       const prevBtn = document.getElementById('pdf-prev-btn');
       const nextBtn = document.getElementById('pdf-next-btn');
       if (prevBtn) prevBtn.disabled = (pdfPageNum <= 1);
       if (nextBtn) nextBtn.disabled = (pdfPageCount > 0 ? pdfPageNum >= pdfPageCount : true);
 
-      const scrubPage = document.getElementById('mobile-scrub-page');
-      const scrubTotal = document.getElementById('mobile-scrub-total');
-      if (scrubPage) scrubPage.textContent = pdfPageNum;
-      if (scrubTotal) scrubTotal.textContent = pdfPageCount || '-';
-
       const isBookmarked = pdfBookmarksMap.has(pdfPageNum);
-      document.getElementById('pdf-bookmark-btn')?.classList.toggle('active', isBookmarked);
-      document.getElementById('mobile-bookmark-btn')?.classList.toggle('active', isBookmarked);
+      const bookmarkBtn = document.getElementById('pdf-bookmark-btn');
+      setChoice(bookmarkBtn, isBookmarked);
+      if (bookmarkBtn) bookmarkBtn.lastElementChild.textContent = isBookmarked ? 'Yer imini kaldır' : 'Yer imi koy';
+
+      const progress = document.getElementById('reader-progress-fill');
+      if (progress) progress.style.transform = `scaleX(${pdfPageCount ? pdfPageNum / pdfPageCount : 0})`;
 
       const thumbsRoot = document.getElementById('pdf-thumbs-list');
       if (thumbsRoot && activeNavDrawerTab === 'thumbs') {
@@ -217,14 +195,3 @@
       }
     }
     window.syncPageIndicatorUI = syncPageIndicatorUI;
-
-    function promptMobilePageJump() {
-      const input = prompt(`Gitmek istediğiniz sayfa numarasını girin (1 - ${pdfPageCount || 1}):`, String(pdfPageNum || 1));
-      if (!input) return;
-      const p = Number.parseInt(input, 10);
-      if (!Number.isNaN(p) && p >= 1 && p <= pdfPageCount) {
-        jumpToPdfPage(p);
-      }
-    }
-    window.promptMobilePageJump = promptMobilePageJump;
-

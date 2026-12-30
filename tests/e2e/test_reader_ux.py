@@ -242,7 +242,7 @@ async def test_desktop_pdf_reader_buttons_chromaguard_and_escape_ux(live_server_
         assert card_clickable is True
 
         await pdf_card.click()
-        read_btn = page.locator("#modal .btn-modal-primary")
+        read_btn = page.locator("#modal .btn-modal-primary[onclick^=readDetailBook]")
         await read_btn.wait_for(state="visible", timeout=5000)
         await read_btn.click()
 
@@ -258,17 +258,22 @@ async def test_desktop_pdf_reader_buttons_chromaguard_and_escape_ux(live_server_
 
         # 4. Verify Zoom In & Next Page buttons actually respond to clicks
         initial_zoom = await page.locator("#pdf-zoom-percent").inner_text()
-        await page.locator('.pdf-toolbar button[onclick="pdfZoomIn()"]').click()
+        await page.locator("#reader-view-btn").click()
+        await page.locator('#reader-view-panel button[onclick="pdfZoomIn()"]').click()
         new_zoom = await page.locator("#pdf-zoom-percent").inner_text()
         assert new_zoom != initial_zoom
 
+        await page.keyboard.press("Escape")
+        await page.wait_for_function("() => !document.querySelector('.reader-pop.open')")
+        assert await reader.is_visible()
         await page.locator("#pdf-next-btn").click()
         await page.wait_for_function(
             "() => document.getElementById('pdf-page-num')?.value === '2'",
             timeout=5000,
         )
 
-        # 5. Verify ChromaGuard Night Mode transforms canvas paper pixels to dark obsidian (#171614) without white flash
+        # 5. Verify ChromaGuard Night Mode transforms canvas paper pixels to the night page colour (#211f1b) without white flash
+        await page.locator("#reader-view-btn").click()
         await page.locator("#btn-surface-chromaguard").click()
         await page.wait_for_function(
             """() => {
@@ -336,7 +341,7 @@ async def test_mobile_epub_reader_touch_bars_and_drawer_zindex(live_server_url: 
         assert "Birinci Bölüm: Zaman ve Bellek" in sheet_text
 
         # Verify mobile bottom bar TOC button is unobstructed and opens TOC drawer above top bar
-        mob_toc_btn = page.locator('#mobile-reader-bottom-bar button[onclick="toggleTocSidebar()"]')
+        mob_toc_btn = page.locator('#reader-tools button[onclick="toggleTocSidebar()"]')
         await mob_toc_btn.wait_for(state="visible", timeout=4000)
         is_unobstructed = await mob_toc_btn.evaluate(
             """(btn) => {
@@ -351,11 +356,11 @@ async def test_mobile_epub_reader_touch_bars_and_drawer_zindex(live_server_url: 
         toc_sidebar = page.locator("#pdf-toc-sidebar.open")
         await toc_sidebar.wait_for(state="visible", timeout=4000)
 
-        # Verify TOC drawer slides completely onscreen with z-index > #mobile-reader-top-bar and unobstructed close button
+        # Verify TOC drawer slides completely onscreen with z-index > #reader-bar and unobstructed close button
         await page.wait_for_function(
             """() => {
                 const toc = document.getElementById('pdf-toc-sidebar');
-                const top = document.getElementById('mobile-reader-top-bar');
+                const top = document.getElementById('reader-bar');
                 const closeBtn = document.getElementById('btn-close-toc-sidebar');
                 if (!toc || !top || !closeBtn) return false;
                 const tocZ = Number(getComputedStyle(toc).zIndex) || 0;
@@ -378,6 +383,39 @@ async def test_mobile_epub_reader_touch_bars_and_drawer_zindex(live_server_url: 
         await browser.close()
 
 
+async def _answer_settings(page: playwright_async.Page, *, has_key: bool, delay: float = 0.0) -> None:
+    """Report an AI key (or its absence) to the page without storing one on the server."""
+
+    async def handle(route: playwright_async.Route) -> None:
+        response = await route.fetch()
+        settings = await response.json()
+        settings.update(ai_provider="gemini", has_gemini_key=has_key, has_ai_api_key=has_key)
+        await asyncio.sleep(delay)
+        await route.fulfill(json=settings)
+
+    await page.route("**/api/settings", handle)
+
+
+@pytest.mark.asyncio
+@pytest.mark.parametrize("has_key", [False, True])
+async def test_book_opened_by_link_knows_whether_a_key_exists(live_server_url: str, has_key: bool) -> None:
+    """The reader opens before the settings arrive; the empty chat must still end up asking for a missing key."""
+    async with playwright_async.async_playwright() as p:
+        browser = await p.chromium.launch(headless=True)
+        page = await browser.new_page(viewport={"width": 1440, "height": 900})
+        await _answer_settings(page, has_key=has_key, delay=0.8)
+        await page.goto(f"{live_server_url}/?open_book={'1' * 64}&page=1", wait_until="networkidle")
+        await page.locator("#pdf-render-canvas-1").wait_for(state="visible", timeout=10000)
+        await page.locator("#btn-toggle-workspace-chat").click()
+
+        question = page.locator("#workspace-chat-input")
+        key_hint = page.locator("#workspace-chat-messages .btn-modal-primary")
+        shown, hidden = (question, key_hint) if has_key else (key_hint, question)
+        await shown.wait_for(state="visible", timeout=5000)
+        assert not await hidden.is_visible()
+        await browser.close()
+
+
 @pytest.mark.asyncio
 async def test_sse_streaming_citation_popover_and_abort_ux(live_server_url: str) -> None:
     """Verify real SSE token streaming, grounded Citation Preview Popover on hover, click-to-jump, and mid-stream Abort."""
@@ -389,6 +427,7 @@ async def test_sse_streaming_citation_popover_and_abort_ux(live_server_url: str)
         page_errors: list[str] = []
         page.on("pageerror", lambda exc: page_errors.append(str(exc)))
 
+        await _answer_settings(page, has_key=True)
         await page.goto(f"{live_server_url}/?open_book={'1' * 64}&page=1", wait_until="networkidle")
         await page.locator("#pdf-render-canvas-1").wait_for(state="visible", timeout=10000)
 
@@ -414,6 +453,7 @@ async def test_sse_streaming_citation_popover_and_abort_ux(live_server_url: str)
 
         await page.route("**/api/chat/stream", handle_sse_completed)
 
+        await page.locator("#btn-toggle-workspace-chat").click()
         chat_input = page.locator("#workspace-chat-input")
         await chat_input.fill("Cogito argümanı hangi sayfada geçiyor?")
         await page.locator("#btn-workspace-send").click()
@@ -424,7 +464,7 @@ async def test_sse_streaming_citation_popover_and_abort_ux(live_server_url: str)
         # Verify grounding badge rendered
         grounding_pill = page.locator("#workspace-chat-messages .chat-rag-grounding-pill")
         await grounding_pill.wait_for(state="visible", timeout=3000)
-        assert "1 pasaj doğrulandı" in (await grounding_pill.inner_text())
+        assert "1 bölüme bakıldı" in (await grounding_pill.inner_text())
 
         # 2. Hover over [Sayfa 2] -> Citation Preview Popover opens inside viewport with exact snippet
         await cite_chip.hover()
@@ -546,8 +586,8 @@ async def test_phase3_thumbnails_bookmarks_ocr_and_rich_epub_ux(live_server_url:
         assert "Bergson, Madde ve Bellek" in (await fn_pop.inner_text())
 
         # Aa Typography Menu changes --doc-font-family live
-        await page.locator("#pdf-typography-btn").click()
-        await page.locator('#doc-typography-popover [data-typo-font="sans"]').click()
+        await page.locator("#reader-view-btn").click()
+        await page.locator('#reader-view-panel [data-typo-font="sans"]').click()
         font_var = await page.evaluate(
             "() => document.getElementById('pdf-canvas-container')?.style.getPropertyValue('--doc-font-family') || ''"
         )
@@ -668,6 +708,7 @@ async def test_phase4_5_neural_tts_karaoke_fsrs_and_offline_vault_ux(live_server
 
         # ── 2. Faz 5: Offline Vault Pinning & Zero-Network PDF Re-Open ──
         vault_btn = page.locator("#workspace-vault-btn")
+        await page.locator("#reader-more-btn").click()
         await vault_btn.click()
         await page.wait_for_function(
             f"() => window.OfflineVault && window.OfflineVault.isBookVaulted('{pdf_hash}') === true",
@@ -686,7 +727,7 @@ async def test_phase4_5_neural_tts_karaoke_fsrs_and_offline_vault_ux(live_server
         # Cut off /api/download/** completely -> book MUST still open & render from IndexedDB ArrayBuffer!
         await page.route("**/api/download/**", lambda r: r.abort("internetdisconnected"))
         await page.locator(f'.book-card[data-hash="{pdf_hash}"]').click()
-        await page.locator("#modal .btn-modal-primary").click()
+        await page.locator("#modal .btn-modal-primary[onclick^=readDetailBook]").click()
 
         await page.locator("#workspace-reader.open").wait_for(state="visible", timeout=6000)
         await page.locator("#pdf-render-canvas-1").wait_for(state="visible", timeout=8000)
@@ -735,10 +776,10 @@ async def test_phase4_5_neural_tts_karaoke_fsrs_and_offline_vault_ux(live_server
             "() => document.querySelectorAll('#reading-heatmap-grid .heatmap-cell').length === 365",
             timeout=6000,
         )
-        assert await page.locator("#reading-focus-kpis .focus-kpi-card").count() == 4
+        assert await page.locator("#reading-focus-kpis > div").count() == 4
 
         # Switch to FSRS v5 Studio tab -> reveal -> grade Good (3) -> completion screen
-        await page.locator("#stats-subtab-srs").click()
+        await page.locator("#btn-review").click()
         flashcard = page.locator("#srs-card-stage .srs-flashcard")
         await flashcard.wait_for(state="visible", timeout=5000)
 

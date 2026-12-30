@@ -62,34 +62,34 @@ async def _ensure_analytics_and_srs_tables(db: DatabaseManager) -> None:
     db.conn._has_srs_tables = True  # type: ignore[attr-defined]
 
 
-def _build_cloze_question(quote_text: str, note_text: str, book_title: str, page_no: int) -> tuple[str, str]:
-    """Create an engaging active-recall front prompt and rich answer back from a highlight/note."""
+def _mask_word(quote: str, words: list[str], pick_longest: bool) -> tuple[str, str]:
+    """Blank one word out of the quote; surrounding punctuation stays in the sentence."""
+    word = max(words, key=len) if pick_longest else words[len(words) // 2]
+    return word, quote.replace(word, "………", 1)
+
+
+def _build_cloze_question(quote_text: str, note_text: str) -> tuple[str, str]:
+    """Create the question and the answer of a review card from a highlight and/or note."""
     clean_quote = re.sub(r"\s+", " ", (quote_text or "")).strip()
     clean_note = re.sub(r"\s+", " ", (note_text or "")).strip()
+    bare_words = (re.sub(r"^\W+|\W+$", "", w) for w in clean_quote.split())
+    words = [w for w in bare_words if len(w) >= 5]
 
     if clean_note and clean_quote:
         if clean_note.endswith("?"):
             return clean_note, f"«{clean_quote}»"
-        # Use user's conceptual note as cue, recall exact passage & synthesis
-        words = [w for w in clean_quote.split() if len(re.sub(r"\W+", "", w)) >= 5]
         if words and len(clean_quote) >= 35:
-            target_w = max(words, key=len)
-            masked = clean_quote.replace(target_w, "[ ……… ]", 1)
-            front = f"{masked}\n\nİpucu Notu: {clean_note}"
-        else:
-            front = f"Bu not hangi temel argümanı özetliyor?\n«{clean_note}»"
-        back = f"«{clean_quote}»\n\nNotunuz: {clean_note}"
-        return front, back
+            word, masked = _mask_word(clean_quote, words, pick_longest=True)
+            return f"«{masked}»\n\nNotun: {clean_note}", f"**{word}**"
+        return f"Bu notu hangi cümle için almıştın?\n\n{clean_note}", f"«{clean_quote}»"
 
     if clean_quote:
-        words = [w for w in clean_quote.split() if len(re.sub(r"\W+", "", w)) >= 5]
         if words:
-            target_w = words[len(words) // 2]
-            masked = clean_quote.replace(target_w, "[ ……… ]", 1)
-            return f"Boşluğu tamamlayın ({book_title}, s. {page_no}):\n\n«{masked}»", f"**{target_w}**\n\nTam Alıntı: «{clean_quote}»"
-        return f"{book_title} (s. {page_no}) anahtar alıntısını hatırlayın:", f"«{clean_quote}»"
+            word, masked = _mask_word(clean_quote, words, pick_longest=False)
+            return f"«{masked}»", f"**{word}**"
+        return "Bu sayfada hangi cümleyi işaretlemiştin?", f"«{clean_quote}»"
 
-    return f"{book_title} (s. {page_no}) okuma notu:", clean_note or "—"
+    return "Bu sayfaya ne not almıştın?", clean_note or "—"
 
 
 @router.post("/analytics/heartbeat")
@@ -128,6 +128,96 @@ async def record_reading_heartbeat(
     return {"status": "recorded", "date": today_str}
 
 
+def _measured_pages_per_hour(pages: int, seconds: int) -> float | None:
+    """Reading speed from recorded sessions, or None while too little was read to tell."""
+    if seconds < 120 or pages <= 0:
+        return None
+    return round(max(6.0, min(120.0, pages / (seconds / 3600.0))), 1)
+
+
+@router.get("/analytics/continue")
+async def get_continue_reading(
+    request: Request,
+    db: DatabaseManager = Depends(get_db),
+) -> dict[str, Any]:
+    """Return the unfinished books, last read first, with the newest highlight of the first one."""
+    _ensure_authorized(request)
+    await _ensure_analytics_and_srs_tables(db)
+
+    cur = await db.conn.execute(
+        "SELECT COUNT(*) FROM srs_kartlari WHERE due_at <= ?", (datetime.now(UTC).isoformat(),)
+    )
+    due_row = await cur.fetchone()
+    result: dict[str, Any] = {
+        "book": None,
+        "others": [],
+        "due_cards": int(due_row[0]) if due_row else 0,
+    }
+
+    cur = await db.conn.execute(
+        """
+        SELECT k.dosya_hash, k.okunulan_sayfa, k.sayfa_sayisi, k.kitap_adi, k.yazar, k.has_cover,
+               k.kategori
+        FROM kitaplar k
+        LEFT JOIN (
+            SELECT dosya_hash, MAX(updated_at) AS last_read FROM okuma_oturumlari GROUP BY dosya_hash
+        ) o ON o.dosya_hash = k.dosya_hash
+        WHERE COALESCE(k.sayfa_sayisi, 0) > 0
+          AND k.okunulan_sayfa > 1 AND k.okunulan_sayfa < k.sayfa_sayisi
+        ORDER BY o.last_read IS NULL, o.last_read DESC, k.id DESC
+        LIMIT 7
+        """
+    )
+    unfinished = list(await cur.fetchall())
+    if not unfinished:
+        return result
+    book = unfinished[0]
+    result["others"] = [str(row[0]) for row in unfinished[1:]]
+    book_hash, page, total = str(book[0]), int(book[1]), int(book[2])
+
+    cur = await db.conn.execute(
+        """
+        SELECT COALESCE(SUM(okunan_sayfa_sayisi), 0), COALESCE(SUM(sure_saniye), 0)
+        FROM okuma_oturumlari
+        """
+    )
+    speed_row = await cur.fetchone()
+    speed = _measured_pages_per_hour(int(speed_row[0]), int(speed_row[1])) if speed_row else None
+
+    cur = await db.conn.execute(
+        """
+        SELECT TRIM(secilen_metin), sayfa_no, olusturma_tarihi
+        FROM kitap_notlari
+        WHERE dosya_hash = ? AND LENGTH(TRIM(COALESCE(secilen_metin, ''))) BETWEEN 12 AND 240
+        ORDER BY olusturma_tarihi DESC, rowid DESC
+        LIMIT 1
+        """,
+        (book_hash,),
+    )
+    quote = await cur.fetchone()
+
+    result["book"] = {
+        "dosya_hash": book_hash,
+        "kitap_adi": book[3] or "",
+        "yazar": book[4] or "",
+        "has_cover": bool(book[5]),
+        "kategori": book[6] or "",
+        "page": page,
+        "total_pages": total,
+        "eta_minutes": max(1, round((total - page) / speed * 60)) if speed else None,
+        "quote": (
+            {
+                "text": " ".join(str(quote[0]).split()),
+                "page": int(quote[1]),
+                "created_at": str(quote[2] or ""),
+            }
+            if quote
+            else None
+        ),
+    }
+    return result
+
+
 @router.get("/analytics/reading")
 async def get_reading_analytics(
     request: Request,
@@ -154,6 +244,22 @@ async def get_reading_analytics(
     day_map: dict[str, tuple[int, int]] = {}
     for d_str, sec_val, pg_val in await cur.fetchall():
         day_map[str(d_str)] = (int(sec_val or 0), int(pg_val or 0))
+
+    # Books read on each of the last seven days, longest read first
+    week_books: dict[str, list[str]] = {}
+    cur = await db.conn.execute(
+        """
+        SELECT tarih_gun, dosya_hash
+        FROM okuma_oturumlari
+        WHERE tarih_gun >= ?
+        GROUP BY tarih_gun, dosya_hash
+        HAVING SUM(sure_saniye) > 0
+        ORDER BY tarih_gun, SUM(sure_saniye) DESC
+        """,
+        ((today_date - timedelta(days=6)).strftime("%Y-%m-%d"),),
+    )
+    for d_str, book_hash in await cur.fetchall():
+        week_books.setdefault(str(d_str), []).append(str(book_hash))
 
     heatmap: list[dict[str, Any]] = []
     total_sec_365 = 0
@@ -191,10 +297,9 @@ async def get_reading_analytics(
         probe = probe - timedelta(days=1)
 
     today_sec = day_map.get(today_date.strftime("%Y-%m-%d"), (0, 0))[0]
-    if total_sec_365 >= 120 and total_pg_365 > 0:
-        pages_per_hour = round(max(6.0, min(120.0, (total_pg_365 / (total_sec_365 / 3600.0)))), 1)
-    else:
-        pages_per_hour = 28.0  # Realistic scholarly baseline until empirical sessions accumulate
+    # Until enough was read, assume a typical speed; speed_measured tells the page not to present it as real
+    measured_speed = _measured_pages_per_hour(total_pg_365, total_sec_365)
+    pages_per_hour = measured_speed or 28.0
 
     # Estimate completion ETA for books currently in progress
     eta_books: list[dict[str, Any]] = []
@@ -235,7 +340,9 @@ async def get_reading_analytics(
         "week_minutes": int(round(week_sec / 60.0)),
         "total_hours": round(total_sec_365 / 3600.0, 1),
         "pages_per_hour": pages_per_hour,
+        "speed_measured": measured_speed is not None,
         "heatmap": heatmap,
+        "week_books": week_books,
         "eta_books": eta_books,
     }
 
@@ -252,7 +359,7 @@ async def _sync_annotations_into_srs(db: DatabaseManager) -> int:
         FROM kitap_notlari n
         LEFT JOIN kitaplar k ON k.dosya_hash = n.dosya_hash
         LEFT JOIN srs_kartlari s ON s.not_id = n.id
-        WHERE s.id IS NULL
+        WHERE s.id IS NULL AND n.id IS NOT NULL
           AND (LENGTH(TRIM(COALESCE(n.secilen_metin, ''))) >= 12 OR LENGTH(TRIM(COALESCE(n.not_metni, ''))) >= 5)
         """
     )
@@ -262,16 +369,16 @@ async def _sync_annotations_into_srs(db: DatabaseManager) -> int:
 
     to_insert: list[tuple[Any, ...]] = []
     for n_id, b_hash, p_no, sel_txt, note_txt, b_title in rows:
-        front, back = _build_cloze_question(
-            str(sel_txt or ""), str(note_txt or ""), str(b_title or "Kitap"), int(p_no or 1)
-        )
-        ctx = f"{b_title} · Sayfa {int(p_no or 1)}"
+        front, back = _build_cloze_question(str(sel_txt or ""), str(note_txt or ""))
+        ctx = f"{b_title}, sayfa {int(p_no or 1)}"
         to_insert.append((str(b_hash), str(n_id), int(p_no or 1), front, back, ctx, now_iso))
 
+    # Two requests can read the same notes before either writes; the check keeps one card per note
     await db.conn.executemany(
         """
         INSERT INTO srs_kartlari (dosya_hash, not_id, sayfa_no, on_yuz, arka_yuz, baglam, due_at)
-        VALUES (?, ?, ?, ?, ?, ?, ?)
+        SELECT ?1, ?2, ?3, ?4, ?5, ?6, ?7
+        WHERE NOT EXISTS (SELECT 1 FROM srs_kartlari WHERE not_id = ?2)
         """,
         to_insert,
     )

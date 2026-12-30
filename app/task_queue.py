@@ -73,11 +73,17 @@ KEY_FILE_HASH = "file_hash"
 
 
 NO_KEY_SUMMARY = "Yapay zekâ analizi yapılmadı (API anahtarı yok)."
+# Every failed analysis starts with this, so a failure never replaces a summary that is already there
+AI_FAILED_PREFIX = "Analiz başarısız"
 
 
 def _make_fallback_metadata(filename: str, ozet: str) -> dict:
     """Construct default metadata dict when AI extraction fails."""
     clean_stem = re.sub(r"\.(pdf|epub|txt)$", "", filename, flags=re.I)
+    # "otomatik_kontrol_6_unite" rafta kitap adı gibi okunsun
+    if " " not in clean_stem.strip():
+        clean_stem = re.sub(r"[_+]+", " ", clean_stem).strip() or clean_stem
+        clean_stem = clean_stem[:1].replace("i", "İ").upper() + clean_stem[1:]
     return {
         FIELD_KITAP_ADI: clean_stem,
         FIELD_YAZAR: VAL_UNKNOWN_AUTHOR,
@@ -379,6 +385,10 @@ def _analyze_with_ai_safely(
                 )
 
 
+class UnreadableBookError(ValueError):
+    """The file cannot be opened; the message is written for the person who added it."""
+
+
 def _process_pdf_in_worker(
     task_id: str,
     tmp_path: str,
@@ -408,6 +418,14 @@ def _process_pdf_in_worker(
 
     is_epub = lower_fn.endswith(".epub")
     is_txt = lower_fn.endswith(".txt")
+
+    # A book that cannot be opened must not reach the shelf
+    if not is_epub and not is_txt:
+        from app.pdf import find_pdf_problem
+
+        problem = find_pdf_problem(tmp_path)
+        if problem:
+            raise UnreadableBookError(problem)
 
     # Step 1: Extract preview text
     max_pages = config.get("max_pages", 20)
@@ -446,6 +464,13 @@ def _process_pdf_in_worker(
         )
     else:
         data = _make_fallback_metadata(filename, NO_KEY_SUMMARY)
+
+    if is_epub and str(data.get(FIELD_OZET, "")).startswith((NO_KEY_SUMMARY, AI_FAILED_PREFIX)):
+        from app.epub import read_epub_title_and_author
+
+        title, author = read_epub_title_and_author(tmp_path)
+        data[FIELD_KITAP_ADI] = title or data[FIELD_KITAP_ADI]
+        data[FIELD_YAZAR] = author or data[FIELD_YAZAR]
 
     # Step 4: Extract cover
     update_task_status(task_id, STATUS_PROCESSING, 70, "Kapak görseli hazırlanıyor...")
@@ -537,9 +562,12 @@ def _is_permanent_ai_error(err_str: str) -> bool:
     return any(k in lower for k in permanent_keywords)
 
 
-def _is_retryable_quota_error(text: str) -> bool:
-    """Check if the error is a transient rate-limit / quota exhaustion error."""
-    return any(k in text for k in ("Resource Exhausted", "429", "Quota exceeded"))
+def _is_retryable_ai_error(text: str) -> bool:
+    """Check if the error passes by itself: a full quota window or an overloaded server."""
+    return any(
+        k in text
+        for k in ("Resource Exhausted", "429", "Quota exceeded", "503", "UNAVAILABLE", "overloaded")
+    )
 
 
 def _execute_ai_attempt(
@@ -579,7 +607,7 @@ def _process_ai_result_or_raise(
     """Handle error response from AI provider, back off if retryable, or raise."""
     if _is_permanent_ai_error(result_text):
         raise ValueError(result_text)
-    if _is_retryable_quota_error(result_text) and attempt < max_retries - 1:
+    if _is_retryable_ai_error(result_text) and attempt < max_retries - 1:
         time.sleep(delay)
         return delay * 2.0
     raise ValueError(result_text)
@@ -613,7 +641,7 @@ def _call_ai_with_retry(
     retry_delay: int = 5,
     task_id: str | None = None,
 ) -> str:
-    """Execute AI text generation with exponential backoff on 429 quota exhaustion."""
+    """Execute AI text generation, waiting and trying again when the service is busy."""
     effective_max_retries = 1 if (cascade_active and provider == "gemini") else max_retries
     result_text = ""
     current_delay = float(retry_delay)
@@ -743,7 +771,7 @@ def _analyze_pdf_standalone(
             task_id=task_id,
         )
         return _make_fallback_metadata(
-            filename, "Analiz çıktısı ayrıştırılamadı (Geçersiz JSON formatı)."
+            filename, f"{AI_FAILED_PREFIX} (yanıt okunamadı)."
         )
     except ValueError as ve:
         safe_err = mask_sensitive_data(str(ve))
@@ -755,7 +783,7 @@ def _analyze_pdf_standalone(
             error=safe_err,
         )
         return _make_fallback_metadata(
-            filename, f"Analiz başarısız ({provider.capitalize()} hatası)."
+            filename, f"{AI_FAILED_PREFIX} ({provider.capitalize()} hatası)."
         )
     except Exception as e:
         safe_err = mask_sensitive_data(str(e))
@@ -767,7 +795,7 @@ def _analyze_pdf_standalone(
             error=safe_err,
         )
         return _make_fallback_metadata(
-            filename, "Analiz sırasında beklenmedik bir sistem hatası oluştu."
+            filename, f"{AI_FAILED_PREFIX} (beklenmedik hata)."
         )
 
 
@@ -1072,9 +1100,13 @@ class TaskQueue:
                 raise
             except Exception as e:
                 log_event(LOG_CATEGORY_UPLOAD, "ERROR", f"PDF processing error: {e}")
-                update_task_status(
-                    task_id, STATUS_ERROR, 100, f"Hata oluştu: {str(e)}", log_state="error"
+                # The technical cause is in the log; the person needs to know what to do
+                message = (
+                    str(e)
+                    if isinstance(e, UnreadableBookError)
+                    else "Kitap eklenemedi. Yeniden dene; düzelmezse nedeni Etkinlik’teki kayıtlarda yazar."
                 )
+                update_task_status(task_id, STATUS_ERROR, 100, message, log_state="error")
             finally:
                 if interrupted:
                     await upload_spool.mark_interrupted(task_id)

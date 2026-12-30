@@ -468,6 +468,11 @@ class DocumentRepository:
             "DELETE FROM kitap_notlari WHERE id = ? AND dosya_hash = ?",
             (annotation_id, file_hash),
         )
+        # The review card was made from this note; without it the question has no source
+        await self.conn.execute(
+            "DELETE FROM srs_kartlari WHERE not_id = ? AND dosya_hash = ?",
+            (annotation_id, file_hash),
+        )
         await self.conn.commit()
         return cur.rowcount > 0
 
@@ -522,8 +527,11 @@ class DocumentRepository:
         await self.conn.commit()
 
     async def save_book_order(self, hash_list: list[str]) -> None:
-        """Save custom book display order in a single batch operation."""
-        if hash_list:
+        """Save custom book display order in one batch; an empty list removes the order."""
+        if not hash_list:
+            await self.conn.execute("UPDATE kitaplar SET sira_numarasi = 999999")
+            await self.conn.commit()
+        else:
             await self.conn.executemany(
                 "UPDATE kitaplar SET sira_numarasi = ? WHERE dosya_hash = ?",
                 [(idx, file_hash) for idx, file_hash in enumerate(hash_list)],

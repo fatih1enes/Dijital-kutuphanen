@@ -54,7 +54,9 @@ MAX_CONCURRENT_TASKS = max(1, _safe_int_env("MAX_CONCURRENT_TASKS", 1))
 # Processing & Chat Limits
 DEFAULT_MAX_PAGES = 20
 CHAT_CONTEXT_MAX_CHARS = 750000
-MAX_NATIVE_PDF_BYTES = 200 * 1024 * 1024
+# Gemini turns down larger PDFs; the chat then works from the book's text
+MAX_NATIVE_PDF_BYTES = 50 * 1024 * 1024
+MAX_NATIVE_PDF_PAGES = 1000
 OCR_TRIGGER_MIN_CHARS = 200
 
 # Authentication constants

@@ -178,7 +178,7 @@ async def restore_pending_jobs(task_queue: "TaskQueue") -> int:
             reason = (
                 "Bu dosya işlenirken uygulama tekrar tekrar kapandı, atlandı."
                 if status == "dead"
-                else "Bekleyen yüklemenin dosyası bulunamadı. Lütfen yeniden yükleyin."
+                else "Bekleyen yüklemenin dosyası bulunamadı. Kitabı yeniden ekle."
             )
             _register(task_id, filename, reason, "error", 100)
             log_event("upload", "ERROR", f"{filename}: {reason}", task_id=task_id)

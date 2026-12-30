@@ -95,7 +95,7 @@ async def test_settings_telegram_api_hash_masking():
 
     from app.main import app
 
-    client = TestClient(app)
+    client = TestClient(app, base_url="http://localhost")
 
     # Mock load_config to return an unmasked hash
     mock_cfg = dict(CONFIG_DEFAULTS)
@@ -118,7 +118,7 @@ async def test_settings_telegram_api_hash_preservation():
 
     from app.main import app
 
-    client = TestClient(app)
+    client = TestClient(app, base_url="http://localhost")
     saved_calls = []
 
     mock_current = dict(CONFIG_DEFAULTS)
@@ -153,7 +153,7 @@ async def test_telegram_transient_key_not_saved_to_disk():
 
     from app.main import app
 
-    client = TestClient(app)
+    client = TestClient(app, base_url="http://localhost")
     mock_save = MagicMock()
 
     with (

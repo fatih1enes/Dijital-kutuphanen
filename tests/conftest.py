@@ -40,7 +40,7 @@ os.makedirs(os.path.join(TEST_TEMP_DIR, "logs"), exist_ok=True)
 from collections.abc import AsyncGenerator  # noqa: E402
 
 import aiosqlite  # noqa: E402
-import httpx  # noqa: E402
+import httpx2  # noqa: E402
 import pytest  # noqa: E402
 
 import app.database as app_database  # noqa: E402
@@ -355,11 +355,11 @@ async def temp_db(temp_db_conn) -> DatabaseManager:
 
 
 @pytest.fixture
-async def async_client() -> AsyncGenerator[httpx.AsyncClient]:
+async def async_client() -> AsyncGenerator[httpx2.AsyncClient]:
     """Provide an AsyncClient connecting to our isolated test app environment."""
-    # Wrap in ASGITransport to match modern httpx specifications
-    transport = httpx.ASGITransport(app=fastapi_app)
-    async with httpx.AsyncClient(transport=transport, base_url="http://test") as ac:
+    # Wrap in ASGITransport to match modern httpx2 specifications
+    transport = httpx2.ASGITransport(app=fastapi_app)
+    async with httpx2.AsyncClient(transport=transport, base_url="http://test") as ac:
         yield ac
 
 

@@ -6,7 +6,7 @@ import io
 import os
 import zipfile
 
-import httpx
+import httpx2
 import pytest
 from PIL import Image, ImageDraw
 
@@ -59,8 +59,8 @@ async def test_scanned_pdf_ocr_layer_endpoint_and_sqlite_cache(temp_db) -> None:
         }
     )
 
-    transport = httpx.ASGITransport(app=fastapi_app)
-    async with httpx.AsyncClient(transport=transport, base_url="http://testserver") as client:
+    transport = httpx2.ASGITransport(app=fastapi_app)
+    async with httpx2.AsyncClient(transport=transport, base_url="http://localhost") as client:
         r1 = await client.get(f"/api/books/{b_hash}/ocr-page/1")
         assert r1.status_code == 200
         d1 = r1.json()
@@ -81,6 +81,41 @@ async def test_scanned_pdf_ocr_layer_endpoint_and_sqlite_cache(temp_db) -> None:
         r2 = await client.get(f"/api/books/{b_hash}/ocr-page/1")
         assert r2.status_code == 200
         assert r2.json()["cached"] is True
+
+
+@pytest.mark.asyncio
+async def test_page_image_shows_the_page_the_reader_left_off(temp_db) -> None:
+    """GET /api/books/{hash}/page-image/{n} renders PDF pages only, and only from the library folder."""
+    os.makedirs(LIBRARY_ROOT, exist_ok=True)
+    pdf_path = os.path.join(LIBRARY_ROOT, "page_image_phase3.pdf")
+    txt_path = os.path.join(LIBRARY_ROOT, "page_image_phase3.txt")
+    _create_image_only_pdf(pdf_path)
+    with open(txt_path, "w", encoding="utf-8") as fh:
+        fh.write("Düz metin")
+
+    books = {"1" * 64: pdf_path, "2" * 64: txt_path, "3" * 64: os.path.abspath(__file__)}
+    for b_hash, path in books.items():
+        await temp_db.add_book(
+            {"dosya_hash": b_hash, "dosya_yolu": path, "dosya_adi": os.path.basename(path), "kitap_adi": "Kitap"}
+        )
+
+    transport = httpx2.ASGITransport(app=fastapi_app)
+    async with httpx2.AsyncClient(transport=transport, base_url="http://localhost") as client:
+        ok = await client.get(f"/api/books/{'1' * 64}/page-image/1?w=600")
+        assert ok.status_code == 200
+        assert ok.headers["content-type"] == "image/webp"
+        with Image.open(io.BytesIO(ok.content)) as img:
+            assert abs(img.width - 600) <= 1
+
+        huge = await client.get(f"/api/books/{'1' * 64}/page-image/1?w=99999")
+        with Image.open(io.BytesIO(huge.content)) as img:
+            assert img.width <= 1201
+
+        for number in (0, 2, -1):
+            assert (await client.get(f"/api/books/{'1' * 64}/page-image/{number}")).status_code == 404
+        assert (await client.get(f"/api/books/{'2' * 64}/page-image/1")).status_code == 400
+        assert (await client.get(f"/api/books/{'3' * 64}/page-image/1")).status_code == 404
+        assert (await client.get(f"/api/books/{'4' * 64}/page-image/1")).status_code == 404
 
 
 @pytest.mark.asyncio
@@ -192,8 +227,8 @@ async def test_bookmarks_crud_and_rich_epub_assets_and_footnotes(temp_db) -> Non
         }
     )
 
-    transport = httpx.ASGITransport(app=fastapi_app)
-    async with httpx.AsyncClient(transport=transport, base_url="http://testserver") as client:
+    transport = httpx2.ASGITransport(app=fastapi_app)
+    async with httpx2.AsyncClient(transport=transport, base_url="http://localhost") as client:
         # 1. Serve embedded EPUB image
         img_resp = await client.get(
             f"/api/books/{e_hash}/epub-asset", params={"path": "OEBPS/images/diagram.png"}

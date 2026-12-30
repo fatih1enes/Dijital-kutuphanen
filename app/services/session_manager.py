@@ -20,6 +20,7 @@ except ImportError:
     types = None  # type: ignore
     HAS_GOOGLE_GENAI = False
 from app.logger import log_event
+from app.services.gemini_files import open_gemini_client, upload_to_gemini
 
 
 class BookSession:
@@ -34,6 +35,7 @@ class BookSession:
         self.chat_session: Any = None
         self.uploaded_file: Any = None
         self.messages: list[dict[str, Any]] = []
+        self._before_start_over: tuple[Any, list[dict[str, Any]]] | None = None
         self.created_at: float = time.time()
         self.last_accessed: float = time.time()
         self.is_initialized: bool = False
@@ -65,14 +67,15 @@ class BookSession:
             finally:
                 self.uploaded_file = None
                 self.chat_session = None
+                self._before_start_over = None
                 self.is_initialized = False
 
     def _upload_book_file(self) -> Any:
-        """Upload target book PDF to Gemini File API."""
+        """Upload the book (its PDF, or its text) to Gemini File API."""
         import os
 
         if not os.path.exists(self.pdf_path):
-            raise FileNotFoundError(f"Kitap PDF dosyası bulunamadı: {self.pdf_path}")
+            raise FileNotFoundError(f"Kitap dosyası bulunamadı: {self.pdf_path}")
 
         log_event(
             "ai_chat",
@@ -80,7 +83,7 @@ class BookSession:
             f"Kitap Gemini File API'ye yükleniyor (tek seferlik oturum): {self.pdf_path}",
             file_hash=self.book_hash,
         )
-        return self.client.files.upload(file=self.pdf_path)
+        return upload_to_gemini(self.client, self.pdf_path)
 
     def _build_initial_history(self) -> list:
         """Construct initial priming dialogue with uploaded document URI."""
@@ -157,16 +160,13 @@ class BookSession:
         """Initializes the Gemini client, uploads PDF once to Gemini File API, and starts chat."""
         if not HAS_GOOGLE_GENAI or genai is None:
             raise RuntimeError(
-                "'google-genai' kütüphanesi sistemde bulunamadı. Lütfen 'pip install google-genai' çalıştırın."
+                "'google-genai' kütüphanesi kurulu değil. 'pip install google-genai' komutuyla kurabilirsin."
             )
 
         if self.is_initialized and self.chat_session and not self.is_expired():
             return
 
-        self.client = genai.Client(
-            api_key=api_key,
-            http_options=types.HttpOptions(timeout=60_000),
-        )
+        self.client = open_gemini_client(api_key, timeout_ms=60_000)
         self.uploaded_file = self._upload_book_file()
 
         from app.config import load_config
@@ -201,6 +201,24 @@ class BookSession:
         except Exception:
             self.close()
             raise
+
+    def start_over(self) -> None:
+        """Forget the questions and answers, not the book; undo_start_over brings them back."""
+        from app.config import load_config
+
+        before = (self.chat_session, self.messages)
+        self._create_chat_session_with_cascade(
+            [self.model_name],
+            self._build_initial_history(),
+            bool(load_config().get("google_search_grounding", False)),
+        )
+        self.messages = []
+        self._before_start_over = before
+
+    def undo_start_over(self) -> None:
+        if self._before_start_over:
+            self.chat_session, self.messages = self._before_start_over
+            self._before_start_over = None
 
     def send_user_message(self, user_text: str, context_prefix: str = "") -> str:
         """Sends a message to the existing Gemini chat session without re-uploading the PDF."""
@@ -240,6 +258,8 @@ class BookSession:
             else user_text
         )
 
+        # A stopped answer may end after a new conversation began; it still belongs to this one
+        messages = self.messages
         collected: list[str] = []
         try:
             stream = self.chat_session.send_message_stream(wire_message)
@@ -252,10 +272,8 @@ class BookSession:
         finally:
             full_reply = "".join(collected).strip()
             if full_reply:
-                self.messages.append({"role": "user", "text": user_text, "timestamp": time.time()})
-                self.messages.append(
-                    {"role": "model", "text": full_reply, "timestamp": time.time()}
-                )
+                messages.append({"role": "user", "text": user_text, "timestamp": time.time()})
+                messages.append({"role": "model", "text": full_reply, "timestamp": time.time()})
 
 
 class BookSessionManager:

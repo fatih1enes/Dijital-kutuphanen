@@ -15,6 +15,11 @@ from app.logger import log_event
 PDFIUM_LOCK = threading.Lock()
 
 
+def join_split_words(text: str) -> str:
+    """Join words split at the end of a line; PDFium leaves U+FFFE in place of the hyphen."""
+    return text.replace("\ufffe", "")
+
+
 def extract_cover(file_path: str, file_hash: str) -> bool:
     """
     Extracts the first page of a PDF as a cover image.
@@ -137,7 +142,7 @@ def _extract_via_pypdfium2(file_path: str, max_p: int) -> str:
                         tp.close()
                         page.close()
                     if p_text and p_text.strip():
-                        extracted.append(p_text)
+                        extracted.append(join_split_words(p_text))
                 if extracted:
                     return "\n".join(extracted)
             finally:
@@ -168,6 +173,26 @@ def get_pdf_page_count(file_path: str) -> int:
     except Exception as fb_err:
         log_event("pdf", "DEBUG", f"pdfplumber page count fallback: {fb_err}")
         return 0
+
+
+def find_pdf_problem(file_path: str) -> str | None:
+    """Say in the reader's words why a PDF cannot be opened, or return None when it can."""
+    import pypdfium2
+
+    try:
+        with PDFIUM_LOCK:
+            doc = pypdfium2.PdfDocument(file_path)
+            try:
+                if len(doc) > 0:
+                    return None
+            finally:
+                doc.close()
+    except pypdfium2.PdfiumError as err:
+        if "password" in str(err).lower():
+            return "Bu PDF şifreyle korunuyor. Şifresini kaldırıp yeniden ekle."
+    if get_pdf_page_count(file_path) > 0:
+        return None
+    return "Bu dosya açılamıyor. Bozuk ya da yarım inmiş olabilir."
 
 
 def _extract_via_ocr_stream(
@@ -299,6 +324,32 @@ def extract_text_from_pdf(file_path: str, max_pages: int | None = None) -> str:
 
     # 2. Secondary path: pdfplumber with OCR fallback for scanned PDFs
     return _extract_via_pdfplumber(file_path, max_p, config)
+
+
+def render_page_preview(file_path: str, page_num: int, width: int) -> bytes | None:
+    """Render 1-based ``page_num`` of a PDF as a WebP image that is ``width`` pixels wide."""
+    import pypdfium2
+
+    with PDFIUM_LOCK:
+        doc = pypdfium2.PdfDocument(file_path)
+        try:
+            if page_num < 1 or page_num > len(doc):
+                return None
+            page = doc[page_num - 1]
+            try:
+                bitmap = page.render(scale=width / max(1.0, page.get_width()))
+                try:
+                    img = bitmap.to_pil().convert("RGB")
+                finally:
+                    bitmap.close()
+            finally:
+                page.close()
+        finally:
+            doc.close()
+
+    with img, io.BytesIO() as buf:
+        img.save(buf, "WEBP", quality=84)
+        return buf.getvalue()
 
 
 def prepare_cover_image(content: bytes, max_image_pixels: int = 178956970, **kwargs) -> Image.Image:

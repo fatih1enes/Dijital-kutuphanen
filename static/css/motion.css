@@ -17,36 +17,6 @@
   to   { opacity: 0; transform: translate3d(0, 6px, 0) scale(0.98); }
 }
 
-@keyframes mSettle {
-  from { opacity: 0; transform: translate3d(0, 10px, 0); }
-  to   { opacity: 1; transform: none; }
-}
-
-@keyframes modalOverlayIn {
-  from { opacity: 0; }
-  to   { opacity: 1; }
-}
-
-@keyframes modalOverlayOut {
-  from { opacity: 1; }
-  to   { opacity: 0; }
-}
-
-@keyframes modalPopIn {
-  from { opacity: 0; transform: translate3d(0, 10px, 0) scale(0.965); }
-  to   { opacity: 1; transform: none; }
-}
-
-@keyframes modalPopOut {
-  from { opacity: 1; transform: none; }
-  to   { opacity: 0; transform: translate3d(0, 6px, 0) scale(0.98); }
-}
-
-@keyframes modalContentRise {
-  from { opacity: 0; transform: translate3d(0, 8px, 0); }
-  to   { opacity: 1; transform: none; }
-}
-
 @keyframes dropdownIn {
   from { opacity: 0; transform: translate3d(0, -6px, 0) scale(0.98); }
   to   { opacity: 1; transform: none; }
@@ -57,91 +27,16 @@
   to   { opacity: 0; transform: translate3d(0, -4px, 0) scale(0.98); }
 }
 
-@keyframes toolsMenuFadeIn {
-  from { opacity: 0; transform: translate3d(0, -6px, 0); }
-  to   { opacity: 1; transform: none; }
-}
-
-@keyframes toolsMenuFadeOut {
-  from { opacity: 1; transform: none; }
-  to   { opacity: 0; transform: translate3d(0, -4px, 0); }
-}
-
-@keyframes opsCenterIn {
-  from { opacity: 0; transform: translate3d(0, 10px, 0); }
-  to   { opacity: 1; transform: none; }
-}
-
-@keyframes opsDrawerUnfold {
-  from { opacity: 0; transform: translate3d(0, 14px, 0) scale(0.93); }
-  to   { opacity: 1; transform: none; }
-}
-
-@keyframes opsDrawerFold {
-  from { opacity: 1; transform: none; }
-  to   { opacity: 0; transform: translate3d(0, 12px, 0) scale(0.95); }
-}
-
-@keyframes opsCardSlideIn {
-  from { opacity: 0; transform: translate3d(0, 8px, 0); }
-  to   { opacity: 1; transform: none; }
-}
-
 @keyframes opsTogglePulse {
   0%   { opacity: 0.92; transform: scale(1); }
   45%  { opacity: 1;    transform: scale(1.025); }
   100% { opacity: 1;    transform: none; }
 }
 
-@keyframes chatPanelExpand {
-  from { opacity: 0; transform: translate3d(0, 12px, 0) scale(0.96); }
-  to   { opacity: 1; transform: none; }
-}
-
-@keyframes chatPanelFold {
-  from { opacity: 1; transform: none; }
-  to   { opacity: 0; transform: translate3d(0, 12px, 0) scale(0.95); }
-}
-
-@keyframes viewFadeSlide {
-  from { opacity: 0; transform: translate3d(0, 12px, 0) scale(0.995); }
-  to   { opacity: 1; transform: none; }
-}
-
-@keyframes smoothViewReveal {
-  from { opacity: 0; transform: translate3d(0, 10px, 0) scale(0.995); }
-  to   { opacity: 1; transform: none; }
-}
-
-@keyframes workspaceSlideUp {
-  from { opacity: 0; transform: translate3d(0, 12px, 0) scale(0.992); }
-  to   { opacity: 1; transform: none; }
-}
-
 @keyframes cardJustAdded {
   0%   { opacity: 0; transform: translate3d(0, 10px, 0) scale(0.97); }
   55%  { opacity: 1; transform: translate3d(0, -2px, 0) scale(1.01); }
   100% { opacity: 1; transform: none; }
-}
-
-@keyframes cardFilterReveal {
-  from { opacity: 0; transform: translate3d(0, 6px, 0); }
-  to   { opacity: 1; transform: none; }
-}
-
-@keyframes heroMaskReveal {
-  from { opacity: 0; transform: translate3d(0, 16px, 0); }
-  to   { opacity: 1; transform: none; }
-}
-
-@keyframes heroFadeUp {
-  from { opacity: 0; transform: translate3d(0, 12px, 0); }
-  to   { opacity: 1; transform: none; }
-}
-
-@keyframes fadeSlideUp {
-  from { opacity: 0; transform: translate3d(0, 12px, 0) scale(0.98); }
-  to   { opacity: 1; transform: none; }
 }
 
 @keyframes fadeUp {
@@ -154,96 +49,9 @@
   to   { opacity: 0; transform: scale(0.94); }
 }
 
-@keyframes tabSlideIn {
-  from { opacity: 0; transform: translate3d(10px, 0, 0); }
-  to   { opacity: 1; transform: none; }
-}
-
-@keyframes statCountBump {
-  0%   { transform: scale(1); }
-  45%  { transform: scale(1.12); }
-  100% { transform: none; }
-}
-
-@keyframes themeIconSpin {
-  0%   { transform: rotate(-65deg) scale(0.75); opacity: 0; }
-  100% { transform: none; opacity: 1; }
-}
-
-@keyframes pdfSearchSlideDown {
-  from { opacity: 0; transform: translate3d(0, -8px, 0) scale(0.98); }
-  to   { opacity: 1; transform: none; }
-}
-
-@keyframes searchHighlightPulse {
-  0%, 100% { transform: scale(1); opacity: 0.9; }
-  50%      { transform: scale(1.04); opacity: 1; }
-}
-
-@keyframes logPulse {
-  0%, 100% { transform: scale(1); opacity: 1; }
-  50%      { transform: scale(1.2); opacity: 0.6; }
-}
-
-@keyframes wsStatusPulse {
-  0%, 100% { transform: scale(1); opacity: 1; }
-  50%      { transform: scale(1.22); opacity: 0.65; }
-}
-
-@keyframes wsStatusPulseOffline {
-  0%, 100% { transform: scale(1); opacity: 0.95; }
-  50%      { transform: scale(1.14); opacity: 0.55; }
-}
-
-@keyframes copySuccessPulse {
-  0%   { transform: scale(0.96); }
-  50%  { transform: scale(1.05); }
-  100% { transform: none; }
-}
-
-@keyframes wsFadeIn {
-  from { opacity: 0; transform: translate3d(0, 6px, 0); }
-  to   { opacity: 1; transform: none; }
-}
-
-@keyframes wsBounce {
-  0%, 80%, 100% { transform: scale(0.35); opacity: 0.4; }
-  40%           { transform: scale(1); opacity: 1; }
-}
-
-@keyframes sparkleRotate {
-  from { transform: rotate(0deg); }
-  to   { transform: rotate(360deg); }
-}
-
-@keyframes notePulse {
-  0%, 100% { transform: scale(1); opacity: 1; }
-  50%      { transform: scale(1.03); opacity: 0.88; }
-}
-
 @keyframes shimmer {
   0%   { transform: translateX(-100%); }
   100% { transform: translateX(100%); }
-}
-
-@keyframes skeletonPulse {
-  0%   { transform: translateX(-100%); }
-  100% { transform: translateX(100%); }
-}
-
-@keyframes calmShimmer {
-  0%, 100% { opacity: 0.45; }
-  50%      { opacity: 0.85; }
-}
-
-@keyframes bannerShimmer {
-  0%, 100% { opacity: 0.78; }
-  50%      { opacity: 1; }
-}
-
-@keyframes skeletonShimmerAnim {
-  0%, 100% { opacity: 0.45; }
-  50%      { opacity: 0.85; }
 }
 
 /* ═══════════════ 2. PAYLAŞILAN HAREKET YARDIMCI SINIFLARI ═══════════════ */
@@ -254,29 +62,6 @@
 .m-exit {
   animation: mExit var(--t-exit) var(--ease-out) forwards;
   pointer-events: none !important;
-}
-
-.m-settle {
-  animation: mSettle var(--t-ui) var(--ease-out) both;
-}
-
-.m-stagger {
-  animation: mSettle var(--t-ui) var(--ease-out) calc(var(--stagger-i, var(--card-index, 0)) * var(--stagger-step)) both;
-}
-
-/* Mürekkep İlerleme Çizgisi (GPU transform: scaleX) */
-.m-ink-bar {
-  display: block;
-  width: 100%;
-  height: 100%;
-  transform-origin: left center;
-  transform: scaleX(var(--progress, 0));
-  transition: transform var(--t-ui) var(--ease-out);
-}
-
-/* Modal Origin Desteği (modal kendi sol-üst köşesine göre koordinat alır) */
-.modal {
-  transform-origin: var(--modal-origin-x, center) var(--modal-origin-y, center);
 }
 
 /* Segmented Control Kayan Gösterge */
@@ -342,95 +127,20 @@ html.theme-transitioning::view-transition-new(root) {
 
   /* Sonsuz dönen, nabız atan veya ışıltılı döngüleri durdur */
   .fa-spin,
-  .ops-status-dot,
-  .is-processing .ops-status-dot,
   [class*="pulse"],
   [class*="spin"],
   [class*="shimmer"] {
     animation: none !important;
   }
 
-  /* Kart, kapak, çekmece ve panel ölçek/kayma hareketlerini kapat; konumlandırma transformlarını koru */
-  .book-card,
-  .card-cover,
-  .card-cover img,
-  .card-cover-placeholder,
-  .header-icon-btn,
-  .ops-toggle,
-  #chat-panel,
-  #ops-center,
-  .dropdown-menu,
-  .modal-close,
-  .shelf-item,
-  .workspace-pdf-pane,
-  .pdf-notes-sidebar > *,
-  .pdf-toc-sidebar > * {
-    transform: none !important;
-    transition: opacity 120ms ease, background-color 120ms ease, border-color 120ms ease, color 120ms ease !important;
-  }
-
-  .mobile-reader-top-bar,
-  .mobile-reader-bottom-bar,
-  .mobile-chat-backdrop,
-  .workspace-chat-pane,
-  .mobile-appearance-sheet,
-  .pdf-notes-sidebar,
-  .pdf-toc-sidebar {
-    transition: opacity 120ms ease !important;
-  }
-
-  .hero-kicker,
-  .hero-title,
-  .hero-subtitle,
-  .hero-primary-actions,
-  .hero-secondary-links,
-  .book-card.stagger-in,
-  .book-card.just-added,
-  .book-card.card-revealing,
-  #table-body tr.stagger-in,
-  #ops-toggle.ops-toggle-pulse,
-  #ops-body .ops-task-card,
-  .modal.open .modal-stagger-1,
-  .modal.open .modal-stagger-2,
-  .modal.open .modal-stagger-3,
-  .modal.open .modal-stagger-4,
-  .modal.open .modal-stagger-5,
-  .modal-edit-panel.is-expanding,
-  .workspace-reader.workspace-entering,
-  .m-stagger,
-  .m-settle {
-    animation: none !important;
-    opacity: 1 !important;
-    transform: none !important;
-  }
-
   .m-enter,
-  .modal-overlay.open,
-  .modal-overlay.open .modal,
-  #ops-center.active,
-  #chat-panel.active,
-  .m-exit,
-  .modal-overlay.closing,
-  .modal-overlay.closing .modal,
-  #ops-center.closing,
-  #chat-panel.closing,
-  .dropdown-menu.closing,
-  .pdf-search-bar.closing {
+  .m-exit {
     animation-duration: 120ms !important;
     animation-timing-function: ease !important;
   }
 
   .seg-glide-indicator {
     display: none !important;
-  }
-
-  /* Glide göstergesi gizlendiğinde aktif sekme yüzeyini görünür tut */
-  .view-toggle > button.is-gliding-target,
-  .ops-tabs > button.is-gliding-target,
-  .settings-tabs > button.is-gliding-target {
-    background: var(--surface) !important;
-    box-shadow: var(--shadow-xs) !important;
-    border-color: var(--line) !important;
   }
 
   ::view-transition-group(*),

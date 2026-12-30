@@ -5,6 +5,7 @@ import json
 import os
 import tempfile
 import time
+import uuid
 import zipfile
 from datetime import datetime
 from typing import Any
@@ -14,9 +15,15 @@ from starlette.background import BackgroundTask
 from starlette.responses import FileResponse
 
 from app.auth import _ensure_authorized
-from app.config import CONFIG_DEFAULTS, load_config, save_config
+from app.config import (
+    CONFIG_DEFAULTS,
+    configure_tesseract_from_config,
+    load_config,
+    resolve_ai_credentials,
+    save_config,
+)
 from app.logger import clear_log_buffer, get_logs_snapshot, log_event
-from app.models import SettingsUpdateRequest
+from app.models import AIConnectionTestRequest, SettingsUpdateRequest
 
 router = APIRouter(prefix="/api", tags=["settings"])
 
@@ -43,6 +50,17 @@ def _get_local_ip() -> str:
         return ip
     except Exception:
         return "127.0.0.1"
+
+
+def _find_tesseract(cfg: dict) -> str:
+    """Return the path of the Tesseract program that would be used, or an empty string."""
+    import shutil
+
+    try:
+        return configure_tesseract_from_config(cfg) or shutil.which("tesseract") or ""
+    except Exception as e:
+        log_event("config", "DEBUG", f"Tesseract lookup failed: {e}")
+        return ""
 
 
 def _sync_password_to_env(new_pwd: str) -> None:
@@ -84,6 +102,9 @@ def _filter_secret_keys(filtered: dict) -> None:
     for secret_key in (CONF_AI_API_KEY, CONF_TELEGRAM_HASH):
         if secret_key in filtered:
             val = str(filtered[secret_key] or "").strip()
+            if val == "__REMOVE__":
+                filtered[secret_key] = ""
+                continue
             if not val or val.startswith("••") or val == MASKED_KEY or "•" in val:
                 filtered.pop(secret_key, None)
 
@@ -180,6 +201,10 @@ async def api_get_settings(request: Request) -> dict:
     port = request.url.port or 8000
     cfg["phone_url"] = f"{scheme}://{local_ip}:{port}"
 
+    watch_dir = str(cfg.get("watchfolder_path") or "").strip()
+    cfg["watchfolder_exists"] = bool(watch_dir) and await asyncio.to_thread(os.path.isdir, watch_dir)
+    cfg["tesseract_found"] = await asyncio.to_thread(_find_tesseract, cfg)
+
     # Mask sensitive API keys to prevent plain text exfiltration
     cfg[CONF_AI_API_KEY] = MASKED_KEY if cfg.get(CONF_AI_API_KEY) else ""
     cfg[CONF_TELEGRAM_HASH] = MASKED_KEY if cfg.get(CONF_TELEGRAM_HASH) else ""
@@ -229,7 +254,27 @@ async def update_settings(request: Request, payload: SettingsUpdateRequest | Non
                 error=str(e),
             )
 
-    return {"status": "saved"}
+    result: dict[str, Any] = {"status": "saved"}
+    if "watchfolder_path" in filtered or "watchfolder_enabled" in filtered:
+        watch_dir = str(current.get("watchfolder_path") or "").strip()
+        result["watchfolder_exists"] = bool(watch_dir) and await asyncio.to_thread(
+            os.path.isdir, watch_dir
+        )
+    if "tesseract_cmd" in filtered:
+        result["tesseract_found"] = await asyncio.to_thread(_find_tesseract, current)
+    return result
+
+
+@router.post("/settings/test-ai")
+async def test_ai_connection(request: Request, payload: AIConnectionTestRequest) -> dict:
+    """Check the chosen AI service with the given (or saved) key, address and model."""
+    _ensure_authorized(request)
+    from app.services.ai_service import AIService
+
+    provider, key, model, base_url = resolve_ai_credentials(
+        payload.ai_provider, payload.ai_api_key, payload.model, payload.ai_base_url
+    )
+    return await AIService().test_connection(provider, key, model, base_url)
 
 
 @router.get("/settings/watchfolder")
@@ -276,12 +321,12 @@ async def backup_database_endpoint(request: Request) -> dict:
         raise HTTPException(status_code=500, detail=f"Backup failed: {e}") from e
 
 
-def _add_library_files_to_zip(zf: zipfile.ZipFile, library_root: str) -> None:
-    """Walk and write library documents into archive."""
-    if not os.path.exists(library_root):
+def _add_folder_to_zip(zf: zipfile.ZipFile, folder: str) -> None:
+    """Write a data folder into the archive under its own name."""
+    if not os.path.exists(folder):
         return
-    parent_dir = os.path.dirname(library_root)
-    for root, _, files in os.walk(library_root):
+    parent_dir = os.path.dirname(folder)
+    for root, _, files in os.walk(folder):
         for file in files:
             file_path = os.path.join(root, file)
             rel_path = os.path.relpath(file_path, parent_dir)
@@ -311,12 +356,54 @@ def _add_db_and_config_to_zip(zf: zipfile.ZipFile, backup_db_path: str, config_f
         zf.write(config_file, arcname="config.json")
 
 
-@router.get("/database/export-full-zip")
-async def export_full_library_zip(request: Request) -> FileResponse:
-    """Creates a complete portable ZIP containing database, configuration, and library documents."""
+_ready_exports: dict[str, tuple[str, str]] = {}  # export id -> (zip path, download name)
+
+
+@router.post("/database/export-full-zip")
+async def prepare_full_library_zip(request: Request) -> dict:
+    """Build the ZIP first, so the page can report a problem instead of being replaced by it."""
     _ensure_authorized(request)
+    for old_id in list(_ready_exports):  # prepared earlier but never downloaded
+        _remove_quietly(_ready_exports.pop(old_id)[0])
+    zip_path, filename = await _create_full_library_zip()
+    export_id = uuid.uuid4().hex
+    _ready_exports[export_id] = (zip_path, filename)
+    return {"id": export_id, "filename": filename, "size": os.path.getsize(zip_path)}
+
+
+@router.get(
+    "/database/export-full-zip",
+    responses={404: {"description": "Yedek bulunamadı"}},
+)
+async def export_full_library_zip(request: Request, id: str | None = None) -> FileResponse:
+    """Download a prepared ZIP, or build and send one in a single step when no id is given."""
+    _ensure_authorized(request)
+    if id is None:
+        zip_path, filename = await _create_full_library_zip()
+    elif id in _ready_exports:
+        zip_path, filename = _ready_exports.pop(id)
+    else:
+        raise HTTPException(status_code=404, detail="Bu yedek artık yok. Yeniden hazırla.")
+    return FileResponse(
+        zip_path,
+        media_type="application/zip",
+        filename=filename,
+        background=BackgroundTask(_remove_quietly, zip_path),
+    )
+
+
+def _remove_quietly(path: str) -> None:
+    try:
+        if path and os.path.exists(path):
+            os.remove(path)
+    except OSError as e:
+        log_event("system", "DEBUG", f"Temporary file could not be removed: {e}")
+
+
+async def _create_full_library_zip() -> tuple[str, str]:
+    """Pack database, configuration, books and covers; return the ZIP path and its name."""
     import app.config as app_config
-    from app.constants import LIBRARY_ROOT
+    from app.constants import LIBRARY_ROOT, THUMBNAILS_DIR
     from app.database import create_database_backup
 
     backup_db_path = await create_database_backup()
@@ -327,7 +414,8 @@ async def export_full_library_zip(request: Request) -> FileResponse:
     def _build_zip() -> None:
         with zipfile.ZipFile(tmp_zip_path, "w", compression=zipfile.ZIP_DEFLATED) as zf:
             _add_db_and_config_to_zip(zf, backup_db_path, app_config.CONFIG_PATH)
-            _add_library_files_to_zip(zf, LIBRARY_ROOT)
+            for folder in (LIBRARY_ROOT, THUMBNAILS_DIR):
+                _add_folder_to_zip(zf, folder)
 
             manifest = {
                 "exported_at": time.strftime("%Y-%m-%d %H:%M:%S"),
@@ -340,28 +428,10 @@ async def export_full_library_zip(request: Request) -> FileResponse:
         await asyncio.to_thread(_build_zip)
     except Exception:
         for leftover in (tmp_zip_path, backup_db_path):
-            if leftover and os.path.exists(leftover):
-                try:
-                    os.remove(leftover)
-                except OSError as rm_err:
-                    log_event("system", "DEBUG", f"Zip error cleanup notice: {rm_err}")
+            _remove_quietly(leftover)
         raise
 
-    def _cleanup() -> None:
-        try:
-            if os.path.exists(tmp_zip_path):
-                os.remove(tmp_zip_path)
-        except OSError as cleanup_err:
-            log_event("system", "DEBUG", f"Temp zip cleanup notice: {cleanup_err}")
-
-    date_str = time.strftime("%Y%m%d_%H%M")
-    filename = f"Dijital_Kutuphane_Tam_Yedek_{date_str}.zip"
-    return FileResponse(
-        tmp_zip_path,
-        media_type="application/zip",
-        filename=filename,
-        background=BackgroundTask(_cleanup),
-    )
+    return tmp_zip_path, f"Dijital_Kutuphane_Tam_Yedek_{time.strftime('%Y%m%d_%H%M')}.zip"
 
 
 @router.get("/logs")

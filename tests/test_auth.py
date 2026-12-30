@@ -218,7 +218,7 @@ class TestTrustedProxySecurity:
         self, monkeypatch
     ):
         """Scenario (ii): Distinct clients behind a Docker bridge proxy must not share a single rate-limit bucket."""
-        import httpx
+        import httpx2
 
         from app.auth import AUTH_STATE
         from app.main import app as fastapi_app
@@ -228,8 +228,8 @@ class TestTrustedProxySecurity:
         monkeypatch.setenv("TRUSTED_PROXY_IPS", "127.0.0.1,::1,172.16.0.0/12")
         monkeypatch.setenv("ACCESS_PASSWORD", "CorrectPassword123!")
 
-        transport = httpx.ASGITransport(app=fastapi_app, client=("172.18.0.2", 50000))
-        async with httpx.AsyncClient(
+        transport = httpx2.ASGITransport(app=fastapi_app, client=("172.18.0.2", 50000))
+        async with httpx2.AsyncClient(
             transport=transport,
             base_url="http://localhost:8000",
             headers={"Origin": "http://localhost:8000"},
@@ -288,7 +288,7 @@ class TestTrustedProxySecurity:
         """WebSocket via trusted proxy must not get passwordless local bypass even when XFF starts with 127.0.0.1."""
         from starlette.websockets import WebSocket
 
-        from app.main import _is_local_websocket
+        from app.auth import _is_local_request
 
         monkeypatch.setenv("TRUST_PROXY", "true")
         monkeypatch.setenv("TRUSTED_PROXY_IPS", "127.0.0.1,::1")
@@ -310,4 +310,42 @@ class TestTrustedProxySecurity:
             return None
 
         ws = WebSocket(scope, receive=_noop_recv, send=_noop_send)
-        assert _is_local_websocket(ws) is False
+        assert _is_local_request(ws) is False
+
+
+class TestWebsitePointedAtThisComputer:
+    """DNS rebinding: a website gives its own name the address 127.0.0.1."""
+
+    @staticmethod
+    def _client(host: str):
+        from fastapi.testclient import TestClient
+
+        from app.main import app
+
+        return TestClient(app, base_url=f"http://{host}", client=("127.0.0.1", 50000))
+
+    @pytest.mark.parametrize("path", ["/api/books", "/api/settings", "/api/stats", "/opds"])
+    def test_it_cannot_read_the_library(self, path, monkeypatch):
+        monkeypatch.delenv("ALLOW_UNPROTECTED_REMOTE_ACCESS", raising=False)
+        with patch("app.auth._get_access_password", return_value=""):
+            with self._client("baska-site.example:8000") as website:
+                assert website.get(path).status_code in (401, 403)
+
+    def test_it_cannot_listen_to_live_updates(self, monkeypatch):
+        from starlette.websockets import WebSocketDisconnect
+
+        monkeypatch.delenv("ALLOW_UNPROTECTED_REMOTE_ACCESS", raising=False)
+        with patch("app.main._get_access_password", return_value=""):
+            with self._client("localhost:8000") as browser:
+                with browser.websocket_connect("ws://localhost:8000/ws"):
+                    pass
+                with (
+                    pytest.raises(WebSocketDisconnect),
+                    browser.websocket_connect("ws://baska-site.example:8000/ws"),
+                ):
+                    pass
+
+    @pytest.mark.parametrize("host", ["localhost:8000", "127.0.0.1:8000", "[::1]:8000"])
+    def test_the_reader_still_needs_no_password(self, host):
+        with self._client(host) as reader:
+            assert reader.get("/api/books").status_code == 200

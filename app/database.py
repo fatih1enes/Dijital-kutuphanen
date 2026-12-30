@@ -573,6 +573,35 @@ async def _run_migrations(conn: aiosqlite.Connection) -> None:
             "INSERT OR IGNORE INTO schema_migrations (version, name) VALUES (9, 'remove_vector_embeddings_fts5_only')"
         )
 
+    if 10 not in applied_versions:
+        # PDFium marks a word split at the end of a line with U+FFFE; stored that way the word
+        # counted as two and no search found it. New books are cleaned while they are read.
+        await conn.execute(
+            "UPDATE kitap_chunks SET metin = REPLACE(metin, char(65534), '') "
+            "WHERE INSTR(metin, char(65534)) > 0"
+        )
+        await conn.execute(
+            "UPDATE kitap_chunks_fts SET metin = REPLACE(metin, char(65534), '') "
+            "WHERE INSTR(metin, char(65534)) > 0"
+        )
+        await conn.execute(
+            "INSERT OR IGNORE INTO schema_migrations (version, name) VALUES (10, 'join_words_split_at_line_end')"
+        )
+
+    if 11 not in applied_versions:
+        # Same for the soft hyphens (U+00AD) many EPUBs carry inside words
+        await conn.execute(
+            "UPDATE kitap_chunks SET metin = REPLACE(metin, char(173), '') "
+            "WHERE INSTR(metin, char(173)) > 0"
+        )
+        await conn.execute(
+            "UPDATE kitap_chunks_fts SET metin = REPLACE(metin, char(173), '') "
+            "WHERE INSTR(metin, char(173)) > 0"
+        )
+        await conn.execute(
+            "INSERT OR IGNORE INTO schema_migrations (version, name) VALUES (11, 'remove_soft_hyphens')"
+        )
+
 
 async def _create_indexes(conn: aiosqlite.Connection) -> None:
     """Create indexes across tables for high-performance lookups."""
@@ -677,7 +706,7 @@ def _validate_backup_path(backup_path: str | os.PathLike[str] | None, backup_dir
     from datetime import datetime
 
     if backup_path is None:
-        ts_str = datetime.now().strftime("%Y%m%d_%H%M%S")
+        ts_str = datetime.now().strftime("%Y%m%d_%H%M%S_%f")  # two backups may start in one second
         target = backup_dir / f"kutuphane_backup_{ts_str}.db"
     else:
         raw_str = os.fspath(backup_path)

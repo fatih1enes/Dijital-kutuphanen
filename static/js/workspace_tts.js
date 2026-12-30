@@ -271,7 +271,6 @@
 
     function _syncTtsButtonsUI() {
       const toolbarBtn = document.getElementById('pdf-tts-btn');
-      const mobLabel = document.getElementById('mob-tts-label');
       const playerEl = document.getElementById('tts-mini-player');
       const playPauseBtn = document.getElementById('tts-play-pause-btn');
       const voiceSel = document.getElementById('tts-voice-select');
@@ -283,21 +282,17 @@
       if (isSpeaking) {
         if (toolbarBtn) {
           toolbarBtn.classList.add('active');
-          toolbarBtn.innerHTML = '<i class="fas fa-stop"></i> <span class="pdf-btn-label">Durdur</span>';
+          toolbarBtn.lastElementChild.textContent = 'Durdur';
         }
-        if (mobLabel) mobLabel.textContent = 'Seslendirmeyi Durdur';
         if (playerEl) playerEl.style.display = 'flex';
         if (playPauseBtn) {
-          playPauseBtn.innerHTML = _ttsIsPaused
-            ? '<i class="fas fa-play"></i>'
-            : '<i class="fas fa-pause"></i>';
+          playPauseBtn.innerHTML = iconHtml(_ttsIsPaused ? 'oynat' : 'duraklat');
         }
       } else {
         if (toolbarBtn) {
           toolbarBtn.classList.remove('active');
-          toolbarBtn.innerHTML = '<i class="fas fa-volume-high"></i> <span class="pdf-btn-label">Dinle</span>';
+          toolbarBtn.lastElementChild.textContent = 'Dinle';
         }
-        if (mobLabel) mobLabel.textContent = 'Kitabı Sesli Dinle';
         if (playerEl) playerEl.style.display = 'none';
       }
     }
@@ -400,7 +395,7 @@
         return;
       }
       const badge = document.getElementById('tts-engine-badge');
-      if (badge) badge.textContent = 'Tarayıcı Ses';
+      if (badge) badge.textContent = 'Tarayıcının sesi';
       const cap = document.getElementById('tts-live-caption');
       if (cap) cap.textContent = sentenceText;
       _highlightSentenceOnPageDom(_ttsActivePage, sentenceText);
@@ -449,7 +444,7 @@
       _ttsFailureStreak = 0;
 
       const badge = document.getElementById('tts-engine-badge');
-      if (badge) badge.textContent = _ttsVoice.includes('Ahmet') ? 'Ahmet · Stüdyo' : (_ttsVoice.includes('Emel') ? 'Emel · Stüdyo' : 'Aria · Studio');
+      if (badge) badge.textContent = `${_ttsVoice.includes('Ahmet') ? 'Ahmet' : (_ttsVoice.includes('Emel') ? 'Emel' : 'Aria')} okuyor`;
 
       _ttsCurrentSpoken = synthData.spoken_text || sentence;
       _ttsCurrentWords = Array.isArray(synthData.words) ? synthData.words : [];
@@ -552,7 +547,7 @@
       _syncTtsButtonsUI();
 
       const capEl = document.getElementById('tts-live-caption');
-      if (capEl) capEl.textContent = 'Doğal Türkçe ses hazırlanıyor...';
+      if (capEl) capEl.textContent = 'Ses hazırlanıyor…';
 
       const sentences = selectedText
         ? await _splitIntoSentences(selectedText)

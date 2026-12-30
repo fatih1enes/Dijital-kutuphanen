@@ -20,10 +20,10 @@
         if (activeTypewriterFullText) {
           activeTypewriterContainer.innerHTML =
             parseMarkdown(activeTypewriterFullText) +
-            '<div class="chat-stopped-pill"><i class="fas fa-stop-circle"></i> Yanıt durduruldu</div>';
+            '<div class="chat-stopped-pill">Yanıt durduruldu</div>';
         } else {
           activeTypewriterContainer.innerHTML =
-            '<div class="chat-stopped-pill"><i class="fas fa-stop-circle"></i> Yanıt isteği iptal edildi</div>';
+            '<div class="chat-stopped-pill">Soru iptal edildi</div>';
         }
       }
       setActiveChatStream(null);
@@ -66,6 +66,62 @@
     }
     window.restoreWorkspaceChat = restoreWorkspaceChat;
 
+    // The book stays with the assistant; only the questions and answers start over
+    async function startNewWorkspaceChat() {
+      const book = activeWorkspaceBook;
+      const chatMessages = document.getElementById('workspace-chat-messages');
+      const btn = document.getElementById('btn-new-chat');
+      if (!book || !chatMessages?.querySelector('.chat-user') || btn.disabled) return;
+
+      if (activeChatStream) stopChatGeneration();
+      // No question may slip into the old conversation while the server puts it away
+      btn.disabled = true;
+      isWorkspaceChatLoading = true;
+      const done = await postChatAction('clear-chat', book.hash);
+      btn.disabled = false;
+      if (activeWorkspaceBook?.hash === book.hash) isWorkspaceChatLoading = false;
+      if (!done) {
+        showToast('Yeni sohbet başlatılamadı. Uygulama açık mı?', 'error');
+        return;
+      }
+
+      const nodes = activeWorkspaceBook?.hash === book.hash
+        ? [...chatMessages.childNodes]
+        : parkedChats.get(book.hash)?.nodes || [];
+      parkedChats.delete(book.hash);
+      if (activeWorkspaceBook?.hash === book.hash) {
+        renderAskIntro(chatMessages);
+        workspaceCitationsByPage.clear();
+        hideCitationPreviewPopover(true);
+        if (window.matchMedia('(hover: hover)').matches) document.getElementById('workspace-chat-input').focus();
+      }
+      showToast('Yeni sohbet başladı.', 'info', 7000, {
+        label: 'Geri al',
+        run: () => bringBackWorkspaceChat(book.hash, nodes)
+      });
+    }
+    window.startNewWorkspaceChat = startNewWorkspaceChat;
+
+    async function bringBackWorkspaceChat(hash, nodes) {
+      const isOpen = () => activeWorkspaceBook?.hash === hash;
+      if (isOpen() && activeChatStream) stopChatGeneration();
+      if (!await postChatAction('restore-chat', hash)) {
+        showToast('Önceki sohbet geri getirilemedi.', 'error');
+        return;
+      }
+      parkedChats.set(hash, { nodes, stream: null });
+      if (isOpen()) restoreWorkspaceChat(hash);
+    }
+
+    async function postChatAction(action, hash) {
+      try {
+        const response = await apiFetch(`/api/workspace/${action}/${hash}`, { method: 'POST' });
+        return Boolean(response?.ok);
+      } catch (_offline) {
+        return false;
+      }
+    }
+
     function setActiveChatStream(stream) {
       activeChatStream = stream;
       activeChatAbortController = stream?.controller || null;
@@ -86,135 +142,61 @@
     }
     window.insertPromptChip = insertPromptChip;
 
+    // The "read the whole book" line above the conversation
+    function setBookLoadState(state, title, subtitle) {
+      const line = document.getElementById('workspace-book-banner');
+      if (!line) return;
+      line.className = `ask-load ${state}`.trim();
+      line.disabled = state === 'loading' || state === 'loaded';
+      document.getElementById('banner-title').textContent = title;
+      document.getElementById('banner-subtitle').textContent = subtitle;
+    }
+
     function resetBannerState() {
       workspaceCitationsByPage.clear();
       hideCitationPreviewPopover(true);
-      const banner = document.getElementById('workspace-book-banner');
-      const icon = document.getElementById('banner-icon');
-      const title = document.getElementById('banner-title');
-      const subtitle = document.getElementById('banner-subtitle');
-      const btn = document.getElementById('btn-banner-load');
-      if (!banner) return;
-      banner.className = 'workspace-book-banner';
-      icon.innerHTML = '<i class="fas fa-book-open"></i>';
-      title.textContent = 'Kitabı AI hafızasına yükle';
-      subtitle.textContent = 'Tüm kitap metnini yapay zekaya ver — derin analiz için';
-      btn.disabled = false;
-      btn.innerHTML = '<i class="fas fa-cloud-arrow-up"></i> Yükle';
       isFullBookLoaded = false;
+      setBookLoadState('', 'Kitabın tamamını okut', 'Yanıtlar bütün metne bakılarak verilir.');
+    }
+
+    function markBookLoaded() {
+      isFullBookLoaded = true;
+      setBookLoadState('loaded', 'Kitabın tamamı okundu', 'Yanıtlar bütün metne bakılarak veriliyor.');
     }
 
     async function loadFullBookToAI() {
       if (!activeWorkspaceBook || isFullBookLoaded) return;
-
-      const banner = document.getElementById('workspace-book-banner');
-      const icon = document.getElementById('banner-icon');
-      const title = document.getElementById('banner-title');
-      const subtitle = document.getElementById('banner-subtitle');
-      const btn = document.getElementById('btn-banner-load');
-
-      banner.classList.remove('error', 'loaded');
-      banner.classList.add('loading');
-      icon.innerHTML = '<i class="fas fa-spinner fa-spin"></i>';
-      title.textContent = 'Kitap metni AI oturumuna yükleniyor...';
-      subtitle.textContent = 'Oturum oluşturuluyor (yalnızca ilk defaya mahsustur)';
-      btn.disabled = true;
-      btn.innerHTML = '<i class="fas fa-hourglass-half"></i> Hazırlanıyor';
-
+      const hash = activeWorkspaceBook.hash;
+      setBookLoadState('loading', 'Kitap okunuyor…', 'Uzun kitaplarda bir dakika sürebilir. Bu sırada okumaya devam edebilirsin.');
+      let problem = 'Sunucuya ulaşılamadı.';
       try {
-        const response = await apiFetch(`/api/workspace/load-book/${activeWorkspaceBook.hash}`, {
-          method: 'POST'
-        });
+        const response = await apiFetch(`/api/workspace/load-book/${hash}`, { method: 'POST' });
         const data = response ? await response.json() : {};
-
+        if (activeWorkspaceBook?.hash !== hash) return;
         if (response?.ok && data.success) {
-          isFullBookLoaded = true;
-          banner.classList.remove('loading', 'error');
-          banner.classList.add('loaded');
-          icon.innerHTML = '<i class="fas fa-circle-check"></i>';
-          const charK = Math.max(1, Math.round((data.char_count || 0) / 1000));
-          title.textContent = 'Kitap AI oturumu aktif';
-          subtitle.textContent = `${charK}K karakter · Oturum hazır — sorular anında yanıtlanacak`;
-          btn.innerHTML = '<i class="fas fa-check"></i> Hazır';
-
-          const chatMessages = document.getElementById('workspace-chat-messages');
-          chatMessages.insertAdjacentHTML('beforeend', `
-            <div class="chat-msg chat-ai" style="max-width: 100%;">
-              <div class="chat-msg-avatar"><i class="fas fa-wand-magic-sparkles"></i></div>
-              <div class="chat-msg-text"><strong>${esc(activeWorkspaceBook.title)}</strong> kitabı yapay zeka oturumuna başarıyla yüklendi. Artık tüm sorularınız beklemeden ve doğrudan kitap üzerinden yanıtlanacak.</div>
-            </div>
-          `);
-          chatMessages.scrollTop = chatMessages.scrollHeight;
-        } else {
-          banner.classList.remove('loading');
-          banner.classList.add('error');
-          icon.innerHTML = '<i class="fas fa-triangle-exclamation"></i>';
-          title.textContent = 'Yükleme başarısız';
-          subtitle.textContent = data.error || data.detail || 'Bilinmeyen hata';
-          btn.disabled = false;
-          btn.innerHTML = '<i class="fas fa-rotate-right"></i> Tekrar Dene';
-
-          setTimeout(() => {
-            banner.classList.remove('error');
-            resetBannerState();
-          }, 5000);
+          markBookLoaded();
+          return;
         }
+        problem = data.error || data.detail || 'Bilinmeyen bir sorun oluştu.';
       } catch (err) {
         console.warn('loadFullBookToAI hatası:', err);
-        banner.classList.remove('loading');
-        banner.classList.add('error');
-        icon.innerHTML = '<i class="fas fa-triangle-exclamation"></i>';
-        title.textContent = 'Bağlantı hatası';
-        subtitle.textContent = 'Sunucuya ulaşılamadı';
-        btn.disabled = false;
-        btn.innerHTML = '<i class="fas fa-rotate-right"></i> Tekrar Dene';
-
-        setTimeout(() => resetBannerState(), 5000);
+        if (activeWorkspaceBook?.hash !== hash) return;
       }
+      setBookLoadState('error', 'Kitap okunamadı, yeniden dene', problem);
     }
     window.loadFullBookToAI = loadFullBookToAI;
 
     function renderChatHistoryItem(item) {
-      if (item.role === 'user') {
-        return `
-          <div class="chat-msg chat-user">
-            <div class="chat-msg-text">${esc(item.text)}</div>
-            <div class="chat-msg-avatar"><i class="fas fa-user"></i></div>
-          </div>
-        `;
-      }
-      return `
-        <div class="chat-msg chat-ai">
-          <div class="chat-msg-avatar"><i class="fas fa-wand-magic-sparkles"></i></div>
-          <div class="chat-msg-text">${parseMarkdown(item.text)}</div>
-        </div>
-      `;
-    }
-
-    function updateBannerForActiveSession() {
-      const banner = document.getElementById('workspace-book-banner');
-      const icon = document.getElementById('banner-icon');
-      const title = document.getElementById('banner-title');
-      const subtitle = document.getElementById('banner-subtitle');
-      const btn = document.getElementById('btn-banner-load');
-      if (banner) {
-        banner.className = 'workspace-book-banner loaded';
-        if (icon) icon.innerHTML = '<i class="fas fa-circle-check"></i>';
-        if (title) title.textContent = 'Kitap AI oturumu aktif';
-        if (subtitle) subtitle.textContent = 'Önbellek devrede — sorular anında yanıtlanıyor';
-        if (btn) btn.innerHTML = '<i class="fas fa-check"></i> Hazır';
-        isFullBookLoaded = true;
-      }
+      const isUser = item.role === 'user';
+      return `<div class="chat-msg ${isUser ? 'chat-user' : 'chat-ai'}"><div class="chat-msg-text">${isUser ? esc(item.text) : parseMarkdown(item.text)}</div></div>`;
     }
 
     function applyWorkspaceChatHistory(data, chatMessages) {
-      if (!data?.success || !Array.isArray(data.history) || data.history.length === 0) return;
+      if (!data?.success) return;
+      if (data.has_active_session) markBookLoaded();
+      if (!Array.isArray(data.history) || data.history.length === 0) return;
       chatMessages.innerHTML = data.history.map(renderChatHistoryItem).join('');
       chatMessages.scrollTop = chatMessages.scrollHeight;
-
-      if (data.has_active_session) {
-        updateBannerForActiveSession();
-      }
     }
 
     function handleWorkspaceChatKey(e) {
@@ -222,14 +204,6 @@
         e.preventDefault();
         void sendWorkspaceMessage();
       } else if (e.key === 'Escape') {
-        const chatPane = document.getElementById('workspace-chat-pane');
-        if (isMobileReaderViewport() && chatPane && !chatPane.classList.contains('collapsed')) {
-          e.preventDefault();
-          e.stopPropagation();
-          e.target.blur();
-          toggleWorkspaceChatPane();
-          return;
-        }
         // On desktop: if user has unsent text, 1st Escape safely blurs input without closing reader;
         // if input is empty, allow global hierarchical Escape (close popover/drawer -> exit reader).
         if ((e.target.value || '').trim().length > 0) {
@@ -239,23 +213,6 @@
         } else {
           e.target.blur();
         }
-      }
-    }
-
-    function markSessionLoadedInBanner() {
-      if (isFullBookLoaded) return;
-      isFullBookLoaded = true;
-      const banner = document.getElementById('workspace-book-banner');
-      const icon = document.getElementById('banner-icon');
-      const title = document.getElementById('banner-title');
-      const subtitle = document.getElementById('banner-subtitle');
-      const btn = document.getElementById('btn-banner-load');
-      if (banner) {
-        banner.className = 'workspace-book-banner loaded';
-        if (icon) icon.innerHTML = '<i class="fas fa-circle-check"></i>';
-        if (title) title.textContent = 'Kitap AI oturumu aktif';
-        if (subtitle) subtitle.textContent = 'Önbellek devrede — sonraki sorular anında yanıtlanacak';
-        if (btn) btn.innerHTML = '<i class="fas fa-check"></i> Hazır';
       }
     }
 
@@ -314,20 +271,16 @@
 
       const chatMessages = document.getElementById('workspace-chat-messages');
       chatMessages.insertAdjacentHTML('beforeend', `
-        <div class="chat-msg chat-user">
-          <div class="chat-msg-avatar"><i class="fas fa-user"></i></div>
-          <div class="chat-msg-text">${esc(text)}</div>
-        </div>
+        <div class="chat-msg chat-user"><div class="chat-msg-text">${esc(text)}</div></div>
       `);
       chatMessages.scrollTop = chatMessages.scrollHeight;
 
       const replyId = `reply-${Date.now()}`;
       const loadingNoticeText = !isFullBookLoaded
-        ? '<div class="chat-session-prep-note"><i class="fas fa-cloud-arrow-up fa-fade"></i> Kitap bağlamı hazırlanıyor, yanıt anlık akacak...</div>'
+        ? '<div class="chat-session-prep-note">Kitap hazırlanıyor, ilk yanıt biraz gecikebilir.</div>'
         : '';
       chatMessages.insertAdjacentHTML('beforeend', `
         <div class="chat-msg chat-ai" id="${replyId}">
-          <div class="chat-msg-avatar"><i class="fas fa-wand-magic-sparkles"></i></div>
           <div class="chat-msg-body-wrap">
             <div class="chat-rag-grounding-slot"></div>
             <div class="chat-msg-text">
@@ -371,7 +324,7 @@
         rafId = 0;
         if (!targetContainer || abortCtrl.signal.aborted) return;
         const shouldPin = isUserNearBottom();
-        targetContainer.innerHTML = parseMarkdown(accumulated);
+        drawAnswer(targetContainer, accumulated);
         if (shouldPin && chatMessages) {
           chatMessages.scrollTop = chatMessages.scrollHeight;
         }
@@ -390,15 +343,12 @@
               if (groundingSlot && Array.isArray(citations) && citations.length > 0) {
                 const uniquePages = [...new Set(citations.map(c => c.page))].slice(0, 5);
                 groundingSlot.innerHTML = `
-                  <div class="chat-rag-grounding-pill" title="Kitap içinden doğrulanmış kaynak sayfalar">
-                    <i class="fas fa-book-bookmark"></i>
-                    <span>${citations.length} pasaj doğrulandı (Sayfa ${uniquePages.join(', ')})</span>
-                  </div>
+                  <div class="chat-rag-grounding-pill">Kitaptan ${citations.length} bölüme bakıldı (s. ${uniquePages.join(', ')})</div>
                 `;
               }
             },
             onSession: () => {
-              if (activeWorkspaceBook?.hash === stream.bookHash) markSessionLoadedInBanner();
+              if (activeWorkspaceBook?.hash === stream.bookHash) markBookLoaded();
             },
             onToken: (piece) => {
               if (!piece) return;
@@ -410,7 +360,9 @@
               }
             },
             onError: (errMsg) => {
-              if (targetContainer && !accumulated) {
+              if (accumulated) {
+                accumulated += `\n\n*Yanıt yarıda kaldı. ${errMsg}*`;
+              } else if (targetContainer) {
                 targetContainer.innerHTML = `<span style="color: var(--danger);">${esc(errMsg)}</span>`;
               }
             }
@@ -424,7 +376,7 @@
         }
         if (!abortCtrl.signal.aborted && targetContainer && accumulated) {
           const shouldPin = isUserNearBottom();
-          targetContainer.innerHTML = parseMarkdown(accumulated);
+          drawAnswer(targetContainer, accumulated);
           if (shouldPin && chatMessages) {
             chatMessages.scrollTop = chatMessages.scrollHeight;
           }
@@ -512,13 +464,13 @@
       const bookTitle = activeWorkspaceBook?.title || 'Kitap Kaynağı';
       const quoteBody = snippet
         ? `<blockquote class="cite-popover-quote">“${esc(snippet.length > 300 ? snippet.slice(0, 300).trim() + '…' : snippet)}”</blockquote>`
-        : `<div class="cite-popover-fallback">Bu referansı kitap sayfasında doğrudan görüntülemek için tıklayın.</div>`;
+        : `<div class="cite-popover-fallback">Sayfayı açarak metnin tamamını görebilirsin.</div>`;
 
       pop.innerHTML = `
         <div class="cite-popover-header">
-          <span class="cite-popover-badge"><i class="fas fa-check-double"></i> Sayfa ${pageNum} · Kanıt</span>
+          <span class="cite-popover-badge">Sayfa ${pageNum}</span>
           <button type="button" class="cite-popover-jump-btn" data-popover-jump="${pageNum}" data-popover-snippet="${encData(snippet.slice(0, 80))}">
-            Sayfaya Git <i class="fas fa-arrow-right"></i>
+            Sayfayı aç
           </button>
         </div>
         <div class="cite-popover-book">${esc(bookTitle)}</div>
@@ -549,6 +501,7 @@
 
     function navigateToCitationWithSpotlight(pageNum, snippetHint = '') {
       hideCitationPreviewPopover(true);
+      if (isMobileReaderViewport()) closeReaderSheets();
       jumpToPdfPage(pageNum);
       if (snippetHint && typeof onPdfSearchInput === 'function') {
         const cleanPhrase = snippetHint
@@ -578,63 +531,40 @@
 
       const msgs = chatMessages.querySelectorAll('.chat-msg');
       if (!msgs || msgs.length === 0) {
-        showToast('Kopyalanacak mesaj bulunamadı.', 'info');
+        showToast('Henüz kopyalanacak bir konuşma yok.', 'info');
         return;
       }
 
       const bookTitle = activeWorkspaceBook ? (activeWorkspaceBook.title || 'Kitap') : 'Kitap';
-      const lines = [`# ${bookTitle} - AI Sohbet Notları\n`];
+      const lines = [`# ${bookTitle} – sorular ve yanıtlar\n`];
 
       msgs.forEach(msg => {
         const isUser = msg.classList.contains('chat-user');
         const textEl = msg.querySelector('.chat-msg-text');
         if (!textEl) return;
 
-        const text = textEl.innerText.trim();
+        const text = readableText(textEl).trim();
         if (!text) return;
 
         if (isUser) {
-          lines.push(`\n**Kullanıcı:**\n${text}\n`);
+          lines.push(`\n**Soru:**\n${text}\n`);
         } else {
-          lines.push(`\n**AI Asistanı:**\n${text}\n`);
+          lines.push(`\n**Yanıt:**\n${text}\n`);
         }
       });
 
       const fullContent = lines.join('\n');
 
-      const notify = (msg) => {
-        if (typeof showNotification === 'function') {
-          showNotification(msg, 'success');
-        } else if (typeof showToast === 'function') {
-          showToast(msg, 'success');
-        }
-      };
-
       const setCopiedUI = () => {
-        if (btn) {
-          if (copyChatBtnTimeout) {
-            clearTimeout(copyChatBtnTimeout);
-          }
-          btn.classList.add('copied');
-          const icon = btn.querySelector('i');
-          if (icon) icon.className = 'fas fa-check';
-          const btnText = btn.querySelector('.btn-copy-text');
-          if (btnText) btnText.textContent = 'Kopyalandı!';
-
-          copyChatBtnTimeout = setTimeout(() => {
-            resetCopyButtonUI();
-          }, 2000);
-        }
-        notify('Sohbet başarıyla panoya kopyalandı!');
+        if (!btn) return;
+        clearTimeout(copyChatBtnTimeout);
+        btn.innerHTML = iconHtml('tik');
+        copyChatBtnTimeout = setTimeout(resetCopyButtonUI, 2000);
       };
 
-      if (navigator?.clipboard?.writeText) {
-        navigator.clipboard.writeText(fullContent)
-          .then(setCopiedUI)
-          .catch(() => showToast('Panoya kopyalama başarısız oldu.', 'error'));
-      } else {
-        showToast('Tarayıcınız panoya kopyalamayı desteklemiyor.', 'error');
-      }
+      copyText(fullContent)
+        .then(setCopiedUI)
+        .catch(() => showToast('Kopyalanamadı.', 'error'));
     }
     window.copyWorkspaceChat = copyWorkspaceChat;
 
@@ -645,11 +575,7 @@
         clearTimeout(copyChatBtnTimeout);
         copyChatBtnTimeout = null;
       }
-      btn.classList.remove('copied');
-      const icon = btn.querySelector('i');
-      if (icon) icon.className = 'fas fa-copy';
-      const btnText = btn.querySelector('.btn-copy-text');
-      if (btnText) btnText.textContent = 'Konuşmayı Kopyala';
+      btn.innerHTML = iconHtml('kopya');
     }
     window.resetCopyButtonUI = resetCopyButtonUI;
 

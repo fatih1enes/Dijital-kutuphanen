@@ -8,6 +8,7 @@ from collections.abc import AsyncIterator
 from typing import Any
 
 from app.constants import DEFAULT_GEMINI_MODEL
+from app.services.gemini_files import is_unreachable, open_gemini_client, upload_to_gemini
 
 logger = logging.getLogger(__name__)
 try:
@@ -36,18 +37,12 @@ def _safe_log(cat: str, lvl: str, msg: str, **ctx: Any) -> None:
         logger.debug("Fallback safe log error: %s", log_err)
 
 
+class AIServiceError(RuntimeError):
+    """No answer can come; the message is written for the reader."""
+
+
 class AIService:
     """Service handling third-party AI provider text generation calls."""
-
-    @staticmethod
-    def _create_gemini_client(api_key: str, timeout_ms: int = 45_000) -> Any:
-        """Create a Gemini client with an explicit HTTP timeout (in milliseconds)."""
-        if types is not None and hasattr(types, "HttpOptions"):
-            return genai.Client(
-                api_key=api_key,
-                http_options=types.HttpOptions(timeout=timeout_ms),
-            )
-        return genai.Client(api_key=api_key)
 
     def _resolve_api_key(self, provider: str, api_key: str) -> str:
         from app.config import is_real_api_key, load_config
@@ -63,7 +58,7 @@ class AIService:
     def _upload_pdf(self, client: Any, pdf_path: str | None) -> Any:
         if pdf_path and os.path.exists(pdf_path):
             try:
-                return client.files.upload(file=pdf_path)
+                return upload_to_gemini(client, pdf_path)
             except Exception as e:
                 _safe_log("ai_analyze", "WARNING", f"PDF yükleme başarısız: {e}", error=str(e))
         return None
@@ -179,8 +174,8 @@ class AIService:
         task_id: str | None = None,
     ) -> str:
         if not HAS_GOOGLE_GENAI:
-            return "Hata: 'google-genai' kütüphanesi sisteminizde bulunamadı. Lütfen 'pip install google-genai' çalıştırın."
-        client = self._create_gemini_client(api_key, timeout_ms=45_000)
+            return "Hata: 'google-genai' kütüphanesi kurulu değil. 'pip install google-genai' komutuyla kurabilirsin."
+        client = open_gemini_client(api_key, timeout_ms=45_000)
 
         from app.config import load_config
 
@@ -323,6 +318,66 @@ class AIService:
             clean_err = mask_sensitive_data(str(e))
             return f"Error from {provider.capitalize()}: {clean_err}"
 
+    async def test_connection(
+        self, provider: str, api_key: str, model: str, base_url: str
+    ) -> dict[str, Any]:
+        """Tell in plain words whether the service answers, and which local models it offers."""
+        if provider == "gemini":
+            ok, message = await self._test_gemini(api_key, model)
+            return {"ok": ok, "message": message, "models": []}
+        if provider in ("ollama", "lmstudio"):
+            return await self._test_local(provider, model, base_url)
+        return {"ok": False, "message": "Bu hizmet tanınmıyor.", "models": []}
+
+    async def _test_gemini(self, api_key: str, model: str) -> tuple[bool, str]:
+        if not api_key:
+            return False, "Önce API anahtarını yaz."
+        if not HAS_GOOGLE_GENAI or genai is None:
+            return False, "Gemini kitaplığı (google-genai) kurulu değil."
+        try:
+            client = open_gemini_client(api_key, timeout_ms=12_000)
+            await asyncio.to_thread(client.models.get, model=model or DEFAULT_GEMINI_MODEL)
+        except Exception as e:
+            _safe_log("ai_analyze", "WARNING", f"Gemini bağlantı denemesi başarısız: {e}")
+            code = getattr(e, "code", None)
+            if code == 404:
+                return False, f"Anahtar geçerli, ama “{model}” adında bir model yok."
+            if code in (400, 401, 403):
+                return False, "Google bu anahtarı kabul etmedi. Kopyalarken eksik kalmış olabilir."
+            if code == 429:
+                return True, "Anahtar geçerli. Şu an kotan dolu, biraz sonra yanıt verir."
+            return False, "Google’a ulaşılamadı. İnternet bağlantını kontrol et."
+        return True, "Bağlantı çalışıyor."
+
+    async def _test_local(self, provider: str, model: str, base_url: str) -> dict[str, Any]:
+        import httpx2
+
+        name = "Ollama" if provider == "ollama" else "LM Studio"
+        port = 11434 if provider == "ollama" else 1234
+        url = (base_url or f"http://localhost:{port}/v1").strip().rstrip("/")
+        if not url.startswith(("http://", "https://")) or "169.254.169.254" in url:
+            return {"ok": False, "message": "Adres http:// ile başlamalı.", "models": []}
+        try:
+            async with httpx2.AsyncClient(timeout=6.0) as client:
+                res = await client.get(f"{url}/models")
+            res.raise_for_status()
+            models = [str(m["id"]) for m in res.json().get("data") or [] if m.get("id")][:50]
+        except (httpx2.HTTPError, httpx2.InvalidURL, ValueError, KeyError, TypeError, AttributeError):
+            return {
+                "ok": False,
+                "message": f"{name} bu adreste yanıt vermiyor. Program açık mı, adres doğru mu?",
+                "models": [],
+            }
+        if not models:
+            return {"ok": False, "message": f"{name} açık, ama yüklü bir model yok.", "models": []}
+        if model and model not in models:
+            return {
+                "ok": False,
+                "message": f"{name} açık, ama “{model}” yüklü değil. Aşağıdan birini seç.",
+                "models": models,
+            }
+        return {"ok": True, "message": f"{name} çalışıyor.", "models": models}
+
     async def _stream_gemini(
         self,
         prompt: str,
@@ -334,14 +389,13 @@ class AIService:
     ) -> AsyncIterator[str]:
         """Stream tokens from Gemini with pre-first-token cascade failover and cloud file cleanup."""
         if not HAS_GOOGLE_GENAI or genai is None:
-            yield "Hata: 'google-genai' kütüphanesi sisteminizde bulunamadı."
-            return
+            raise AIServiceError("Gemini kitaplığı (google-genai) kurulu değil.")
 
         from app.config import load_config
 
         cfg = load_config()
         cascade_mode = bool(cfg.get("gemini_cascade_mode", True))
-        client = self._create_gemini_client(api_key, timeout_ms=60_000)
+        client = open_gemini_client(api_key, timeout_ms=60_000)
         uploaded_file = await asyncio.to_thread(self._upload_pdf, client, pdf_path)
 
         try:
@@ -389,16 +443,19 @@ class AIService:
                         f"Gemini stream denemesi uyarısı ({target_model}): {stream_err}",
                         model=target_model,
                     )
-                    if emitted_any or any(
-                        p in err_low for p in ("api_key_invalid", "api key not valid", "401", "403")
+                    if (
+                        emitted_any
+                        or is_unreachable(stream_err)
+                        or any(
+                            p in err_low
+                            for p in ("api_key_invalid", "api key not valid", "401", "403")
+                        )
                     ):
                         break
                     continue
 
             if last_err is not None:
-                from app.utils import mask_sensitive_data
-
-                yield f"Error from Gemini: {mask_sensitive_data(str(last_err))}"
+                raise last_err
         finally:
             if uploaded_file and hasattr(uploaded_file, "name"):
                 try:
@@ -417,17 +474,15 @@ class AIService:
         """Stream tokens from local OpenAI-compatible endpoints (Ollama / LM Studio)."""
         try:
             from openai import AsyncOpenAI  # type: ignore
-        except ImportError:
-            yield "Error: 'openai' library is not installed."
-            return
+        except ImportError as missing:
+            raise AIServiceError("OpenAI kitaplığı (openai) kurulu değil.") from missing
 
         default_url = (
             "http://localhost:11434/v1" if provider == "ollama" else "http://localhost:1234/v1"
         )
         url = (base_url or default_url).strip()
         if not url.startswith(("http://", "https://")) or "169.254.169.254" in url:
-            yield "Error: Invalid or blocked AI base URL."
-            return
+            raise AIServiceError("Yapay zekâ adresi http:// ile başlamalı. Ayarlar'dan düzelt.")
 
         default_model = "gemma2" if provider == "ollama" else "model-identifier"
         model_name = model or default_model
@@ -465,36 +520,26 @@ class AIService:
         google_search_grounding: bool = False,
         pdf_path: str | None = None,
     ) -> AsyncIterator[str]:
-        """Stream text tokens asynchronously across Gemini, Ollama, and LM Studio."""
+        """Stream text tokens across Gemini, Ollama, and LM Studio; raises when no answer comes."""
         provider_norm = provider.lower()
         resolved_key = self._resolve_api_key(provider_norm, api_key)
 
         if not resolved_key and provider_norm not in ("ollama", "lmstudio"):
-            yield "Lütfen ayarlardan API anahtarınızı girin."
+            yield "Soru sorabilmek için Ayarlar'da yapay zekâ anahtarını gir."
             return
 
-        try:
-            if provider_norm == "gemini":
-                async for tok in self._stream_gemini(
-                    prompt,
-                    resolved_key,
-                    model,
-                    system_instruction,
-                    google_search_grounding,
-                    pdf_path,
-                ):
-                    yield tok
-                return
-            if provider_norm in ("ollama", "lmstudio"):
-                async for tok in self._stream_local(
-                    provider_norm, prompt, model, base_url, system_instruction
-                ):
-                    yield tok
-                return
-            yield f"Error: Unsupported provider '{provider_norm}'"
-        except asyncio.CancelledError:
-            raise
-        except Exception as err:
-            from app.utils import mask_sensitive_data
-
-            yield f"Error from {provider_norm.capitalize()}: {mask_sensitive_data(str(err))}"
+        if provider_norm == "gemini":
+            pieces = self._stream_gemini(
+                prompt,
+                resolved_key,
+                model,
+                system_instruction,
+                google_search_grounding,
+                pdf_path,
+            )
+        elif provider_norm in ("ollama", "lmstudio"):
+            pieces = self._stream_local(provider_norm, prompt, model, base_url, system_instruction)
+        else:
+            raise AIServiceError("Seçili yapay zekâ hizmeti tanınmıyor. Ayarlar'dan yeniden seç.")
+        async for tok in pieces:
+            yield tok

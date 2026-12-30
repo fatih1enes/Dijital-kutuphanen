@@ -4,82 +4,42 @@ let telegramCurrentStep = 1;
 let telegramStatusCache = null;
 
 function showTelegramToast(msg, type = 'info') {
-  let toast = document.getElementById('telegram-toast');
-  if (!toast) {
-    toast = document.createElement('div');
-    toast.id = 'telegram-toast';
-    toast.className = 'telegram-sync-toast';
-    toast.setAttribute('role', 'status');
-    toast.setAttribute('aria-live', 'polite');
-    document.body.appendChild(toast);
-  }
-
-  const safeType = ['success', 'error', 'warning'].includes(type) ? type : 'info';
-  const iconMap = {
-    info: 'fab fa-telegram-plane',
-    success: 'fas fa-check-circle',
-    error: 'fas fa-exclamation-triangle',
-    warning: 'fas fa-info-circle'
-  };
-
-  toast.className = `telegram-sync-toast is-${safeType}`;
-  toast.innerHTML = `<i class="${iconMap[safeType]}"></i> <span></span>`;
-  const textSpan = toast.querySelector('span');
-  if (textSpan) textSpan.textContent = String(msg || '');
-
-  requestAnimationFrame(() => toast.classList.add('is-visible'));
-
-  clearTimeout(toast._timer);
-  toast._timer = setTimeout(() => {
-    toast.classList.remove('is-visible');
-  }, 4500);
+  showToast(String(msg || ''), type, 4500);
 }
 
 function setTelegramStep(stepNumber) {
   telegramCurrentStep = stepNumber;
-  const s1 = document.getElementById('tg-step-1');
-  const s2 = document.getElementById('tg-step-2');
-  const s3 = document.getElementById('tg-step-3');
-
-  if (s1) s1.style.display = stepNumber === 1 ? 'block' : 'none';
-  if (s2) s2.style.display = stepNumber === 2 ? 'block' : 'none';
-  if (s3) s3.style.display = stepNumber === 3 ? 'block' : 'none';
-
-  // Error cleanups
-  const errEl = document.getElementById('tg-modal-error');
-  if (errEl) {
-    errEl.style.display = 'none';
-    errEl.textContent = '';
-  }
+  [0, 1, 2, 3].forEach(n => {
+    const el = document.getElementById(`tg-step-${n}`);
+    if (el) el.hidden = n !== stepNumber;
+  });
+  showTelegramError('');
 }
 
 function showTelegramError(msg) {
   const errEl = document.getElementById('tg-modal-error');
-  if (errEl) {
-    errEl.textContent = msg;
-    errEl.style.display = 'block';
-  }
+  if (!errEl) return;
+  errEl.textContent = msg;
+  errEl.hidden = !msg;
 }
 
 function _populateTelegramAuthorizedUI(status) {
-  document.getElementById('tg-connected-name').textContent = status.first_name || status.username || 'Telegram Kullanıcısı';
-  document.getElementById('tg-connected-phone').textContent = status.phone ? `+${status.phone.replace(/^\+/, '')}` : 'Gizli / Belirtilmedi';
-  document.getElementById('tg-connected-last-sync').textContent = status.last_sync ? `Son Eşitleme: ${status.last_sync}` : 'Henüz senkronize edilmedi';
+  showTelegramAccount(status);
   const activeChatInput = document.getElementById('tg-active-chat-input');
   if (activeChatInput) activeChatInput.value = status.chat_id || 'me';
 
   const syncBtn = document.getElementById('tg-btn-sync-action');
   if (syncBtn) {
-    if (status.is_syncing) {
-      syncBtn.disabled = true;
-      syncBtn.innerHTML = '<i class="fas fa-spinner fa-spin"></i> Taranıyor...';
-    } else {
-      syncBtn.disabled = false;
-      syncBtn.innerHTML = '<i class="fas fa-sync-alt"></i> Kitapları Şimdi Senkronize Et';
-    }
+    syncBtn.disabled = Boolean(status.is_syncing);
+    syncBtn.textContent = status.is_syncing ? 'Kitaplar alınıyor…' : 'Yeni kitapları al';
   }
-
   setTelegramStep(3);
+}
+
+function showTelegramAccount(account) {
+  document.getElementById('tg-connected-name').textContent = account.first_name || account.username || 'adı yok';
+  document.getElementById('tg-connected-phone').textContent = account.phone ? `+${account.phone.replace(/^\+/, '')}` : '';
+  document.getElementById('tg-connected-last-sync').textContent = account.last_sync ? `Son bakış: ${account.last_sync}` : 'Henüz kitap alınmadı.';
 }
 
 function _populateTelegramStep1Defaults(status) {
@@ -98,25 +58,9 @@ async function openTelegramModal() {
   const modal = document.getElementById('telegram-modal');
   if (!modal) return;
 
-  const triggerEl = document.activeElement instanceof HTMLElement ? document.activeElement : null;
-  modal._sourceTriggerEl = triggerEl;
-
-  const modalBox = modal.querySelector('.modal');
-
-  const errEl = document.getElementById('tg-modal-error');
-  if (errEl) errEl.style.display = 'none';
-
-  modal.classList.remove('closing');
-  document.body.classList.add('modal-open');
-  if (window.Motion && typeof window.Motion.enter === 'function') {
-    void window.Motion.enter(modal, { className: '', addClass: 'open', cleanExitClass: 'closing' });
-  } else {
-    modal.classList.add('open');
-  }
-  if (typeof window.setModalTransformOrigin === 'function') {
-    window.setModalTransformOrigin(modalBox, triggerEl);
-  }
-  if (typeof activateModalFocus === 'function') activateModalFocus(modal);
+  // Hesap zaten bağlıysa bağlanma adımları bir an bile görünmez
+  setTelegramStep(telegramStatusCache?.authorized ? 3 : 0);
+  openWindow('telegram-modal');
 
   // Check connection status
   try {
@@ -159,13 +103,13 @@ async function telegramSubmitCredentials() {
   const btn = document.getElementById('tg-btn-send-code');
 
   if (!apiId || !apiHash || !phone) {
-    showTelegramError('Lütfen API ID, API Hash ve Telefon Numarası alanlarını doldurun.');
+    showTelegramError('API ID, API Hash ve telefon numarası gerekli.');
     return;
   }
 
   if (btn) {
     btn.disabled = true;
-    btn.innerHTML = '<i class="fas fa-spinner fa-spin"></i> Kod Gönderiliyor...';
+    btn.textContent = 'Kod gönderiliyor…';
   }
 
   try {
@@ -174,7 +118,7 @@ async function telegramSubmitCredentials() {
       document.getElementById('tg-step-2-phone').textContent = phone;
       // Reset 2FA input state
       const passCont = document.getElementById('tg-2fa-container');
-      if (passCont) passCont.style.display = 'none';
+      if (passCont) passCont.hidden = true;
       const passInput = document.getElementById('tg-input-password');
       if (passInput) passInput.value = '';
 
@@ -192,17 +136,15 @@ async function telegramSubmitCredentials() {
   } finally {
     if (btn) {
       btn.disabled = false;
-      btn.innerHTML = 'Doğrulama Kodu Gönder <i class="fas fa-arrow-right"></i>';
+      btn.textContent = 'Kod gönder';
     }
   }
 }
 
 function _handleTelegramVerifySuccess(user) {
-  showTelegramToast('Telegram hesabınız başarıyla bağlandı!', 'success');
+  showTelegramToast('Telegram hesabın bağlandı.', 'success');
   const userData = user || {};
-  document.getElementById('tg-connected-name').textContent = userData.first_name || userData.username || 'Telegram Kullanıcısı';
-  document.getElementById('tg-connected-phone').textContent = userData.phone ? `+${userData.phone.replace(/^\+/, '')}` : '—';
-  document.getElementById('tg-connected-last-sync').textContent = 'Henüz senkronize edilmedi';
+  showTelegramAccount(userData);
 
   const activeChatInput = document.getElementById('tg-active-chat-input');
   const chatInput = document.getElementById('tg-input-chat-id');
@@ -215,11 +157,11 @@ function _handleTelegramVerifySuccess(user) {
 function _handleTelegram2FARequired(res) {
   const passCont = document.getElementById('tg-2fa-container');
   if (passCont) {
-    passCont.style.display = 'block';
+    passCont.hidden = false;
     const passInput = document.getElementById('tg-input-password');
     passInput?.focus();
   }
-  showTelegramError(res.error || 'Hesabınızda 2FA aktif. Lütfen iki adımlı doğrulama şifrenizi girin.');
+  showTelegramError(res.error || 'Hesabında iki adımlı doğrulama açık. Telegram şifreni de yaz.');
 }
 
 // ── Step 2: Verify code & 2FA ──────────────────────────────
@@ -229,13 +171,13 @@ async function telegramSubmitCode() {
   const btn = document.getElementById('tg-btn-verify-code');
 
   if (!code) {
-    showTelegramError('Lütfen Telegram veya SMS ile gelen doğrulama kodunu girin.');
+    showTelegramError('Telegram’ın gönderdiği kodu yaz.');
     return;
   }
 
   if (btn) {
     btn.disabled = true;
-    btn.innerHTML = '<i class="fas fa-spinner fa-spin"></i> Doğrulanıyor...';
+    btn.textContent = 'Bağlanıyor…';
   }
 
   try {
@@ -249,14 +191,14 @@ async function telegramSubmitCode() {
     if (res.success) {
       _handleTelegramVerifySuccess(res.user);
     } else {
-      showTelegramError(res.error || 'Doğrulama başarısız oldu.');
+      showTelegramError(res.error || 'Kod kabul edilmedi.');
     }
   } catch (err) {
-    showTelegramError(err.message || 'Doğrulama sırasında hata oluştu.');
+    showTelegramError(err.message || 'Bağlanılamadı.');
   } finally {
     if (btn) {
       btn.disabled = false;
-      btn.innerHTML = '<i class="fas fa-check"></i> Bağlantıyı Tamamla';
+      btn.textContent = 'Bağla';
     }
   }
 }
@@ -270,18 +212,16 @@ async function saveTelegramActiveChat() {
 
   if (btn) {
     btn.disabled = true;
-    btn.innerHTML = '<i class="fas fa-spinner fa-spin"></i>';
   }
 
   try {
     await apiTelegramUpdateChannel(newChat);
-    showTelegramToast(`Kanal hedefi güncellendi: ${newChat}`, 'success');
+    showTelegramToast('Kaydedildi.', 'success');
   } catch (err) {
     showTelegramToast(`Hata: ${err.message}`, 'error');
   } finally {
     if (btn) {
       btn.disabled = false;
-      btn.innerHTML = '<i class="fas fa-save"></i> Kaydet';
     }
   }
 }
@@ -296,12 +236,12 @@ async function telegramTriggerSync() {
 
   if (btn) {
     btn.disabled = true;
-    btn.innerHTML = '<i class="fas fa-spinner fa-spin"></i> Taranıyor...';
+    btn.textContent = 'Kitaplar alınıyor…';
   }
 
   try {
     await apiTelegramSync(chatTarget, resetCursor);
-    showTelegramToast('Telegram senkronizasyonu başlatıldı! Kitaplar ana ekranda canlı işlenecektir.', 'info');
+    showTelegramToast('Mesajlara bakılıyor. Bulunan kitaplar rafa eklenecek.', 'info');
     closeTelegramModal();
 
     // Ensure main screen grid is visible so user watches live cards appear
@@ -326,14 +266,14 @@ async function telegramTriggerSync() {
   } finally {
     if (btn) {
       btn.disabled = false;
-      btn.innerHTML = '<i class="fas fa-sync-alt"></i> Kitapları Şimdi Senkronize Et';
+      btn.textContent = 'Yeni kitapları al';
     }
   }
 }
 
 // ── Step 3: Disconnect Account ──────────────────────────────
 async function telegramDisconnectAccount() {
-  const ok = await (window.showAppConfirm ? window.showAppConfirm("Telegram bağlantısını kesmek ve kayıtlı oturumu kaldırmak istediğinize emin misiniz?", "Bağlantıyı Kes", "Bağlantıyı Kes", true) : Promise.resolve(confirm("Telegram bağlantısını kesmek istediğinize emin misiniz?")));
+  const ok = await (window.showAppConfirm ? window.showAppConfirm('Kitapların kalır. Yeniden kitap almak için baştan bağlanman gerekir.', 'Telegram hesabı ayrılsın mı?', 'Ayır', true) : Promise.resolve(confirm('Telegram hesabı ayrılsın mı?')));
   if (!ok) {
     return;
   }
@@ -341,19 +281,19 @@ async function telegramDisconnectAccount() {
   const btn = document.getElementById('tg-btn-disconnect');
   if (btn) {
     btn.disabled = true;
-    btn.innerHTML = '<i class="fas fa-spinner fa-spin"></i> Kesiliyor...';
+    btn.textContent = 'Ayrılıyor…';
   }
 
   try {
     await apiTelegramDisconnect();
-    showTelegramToast('Telegram bağlantısı başarıyla kesildi.', 'success');
+    showTelegramToast('Telegram hesabı ayrıldı.', 'success');
     setTelegramStep(1);
   } catch (err) {
-    showTelegramError(err.message || 'Bağlantı kesilemedi.');
+    showTelegramError(err.message || 'Hesap ayrılamadı.');
   } finally {
     if (btn) {
       btn.disabled = false;
-      btn.innerHTML = '<i class="fas fa-unlink"></i> Hesabı Ayır';
+      btn.textContent = 'Hesabı ayır';
     }
   }
 }

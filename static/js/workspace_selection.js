@@ -1,547 +1,510 @@
 /* ════════════════════════════════════════════════════════════════════════════════
- * workspace_selection.js — PDF.js Geometric Selection Engine & Floating Action Bar
+ * workspace_selection.js — Metin seçimi ve seçim çubuğu
+ *
+ * PDF'te fareyle seçim tek yoldan yürür: imleç nerede olursa olsun en yakın satır ve harf bulunur
+ * (caretAt), seçim basılan yer ile orası arasında kurulur (extendTextDrag), boyası satır satır
+ * kendi katmanına çizilir (paintSelection). Tarayıcıya bırakılmaz: PDF'in metni sayfaya tek tek
+ * yerleştirilmiş parçalardır, imleç aralarındaki boşluğa gelince tarayıcı sayfanın kalanını da seçer.
+ *
+ * Dokunmatikte telefonun kendi tutamaçları, EPUB ve TXT'de tarayıcının seçimi kullanılır.
  * ════════════════════════════════════════════════════════════════════════════════ */
 
-    function invalidatePageGeometry(pageNum) {
-      if (pageNum) {
-        pageGeometryCache.delete(Number(pageNum));
-      } else {
-        pageGeometryCache.clear();
-      }
+    const pdfTextLayers = new Map(); // metin katmanı → sonundaki boş öğe (steadyNativeSelection)
+    const pageLinesCache = new WeakMap();
+    let textDrag = null; // { unit, from: [baş, son], x, y, moved, frame }
+    let lastPointerType = 'mouse';
+    let selectionPaintFrame = 0;
+    let steadiedRange = null;
+
+    const heightOf = box => box.bottom - box.top;
+    const clamp = (value, low, high) => Math.max(low, Math.min(high, value));
+
+    // Aynı satırdalarsa kısa olanın en az yarısı ötekinin hizasındadır (üs ve dipnot sayıları da)
+    function onSameRow(a, b) {
+      return Math.min(a.bottom, b.bottom) - Math.max(a.top, b.top) > Math.min(heightOf(a), heightOf(b)) / 2;
     }
 
-    function extractSpanInfos(spans, pageRect) {
-      const spanInfos = [];
-      for (const s of spans) {
-        if (!s.textContent?.trim()) continue;
-        const r = s.getBoundingClientRect();
-        if (r.width === 0 && r.height === 0) continue;
-
-        const textNode = s.firstChild || s;
-        spanInfos.push({
-          element: s,
-          textNode: textNode,
-          text: s.textContent,
-          top: r.top - pageRect.top,
-          bottom: r.bottom - pageRect.top,
-          left: r.left - pageRect.left,
-          right: r.right - pageRect.left,
-          width: r.width,
-          height: r.height,
-          centerY: (r.top + r.bottom) / 2 - pageRect.top
-        });
+    function readSpans(textLayer) {
+      const page = textLayer.getBoundingClientRect();
+      const spans = [];
+      for (const el of textLayer.querySelectorAll('span')) {
+        const node = el.firstChild;
+        if (node?.nodeType !== Node.TEXT_NODE || !node.data.trim()) continue;
+        if (Math.abs(Number.parseFloat(el.style.transform.split('rotate(')[1]) || 0) > 10) continue; // dikey yazı
+        const r = el.getBoundingClientRect();
+        if (r.width < 0.5 || r.height < 0.5) continue;
+        spans.push({ el, node, left: r.left - page.left, right: r.right - page.left, top: r.top - page.top, bottom: r.bottom - page.top });
       }
-      return spanInfos;
+      return spans;
     }
 
-    function groupSpansIntoLines(spanInfos) {
+    // Yan yana gelen parçalar bir satır olur; sütunlar ve tablo hücreleri ayrı satır sayılır.
+    // Satırın boyu en geniş parçasınınkidir, üs ya da büyük baş harf onu değiştirmez.
+    function joinSpansIntoLines(spans) {
       const lines = [];
-      let currentLine = null;
-
-      for (const s of spanInfos) {
-        if (!currentLine) {
-          currentLine = {
-            top: s.top,
-            bottom: s.bottom,
-            left: s.left,
-            right: s.right,
-            centerY: s.centerY,
-            spans: [s]
-          };
-          lines.push(currentLine);
-        } else {
-          const verticalMatch =
-            Math.abs(s.centerY - currentLine.centerY) <= 8 ||
-            (s.top < currentLine.bottom - 2 && s.bottom > currentLine.top + 2);
-
-          if (verticalMatch) {
-            currentLine.spans.push(s);
-            currentLine.top = Math.min(currentLine.top, s.top);
-            currentLine.bottom = Math.max(currentLine.bottom, s.bottom);
-            currentLine.left = Math.min(currentLine.left, s.left);
-            currentLine.right = Math.max(currentLine.right, s.right);
-            currentLine.centerY = (currentLine.top + currentLine.bottom) / 2;
-          } else {
-            currentLine = {
-              top: s.top,
-              bottom: s.bottom,
-              left: s.left,
-              right: s.right,
-              centerY: s.centerY,
-              spans: [s]
-            };
-            lines.push(currentLine);
+      for (const span of spans) {
+        const line = lines.at(-1);
+        const height = Math.max(heightOf(span), line ? heightOf(line) : 0);
+        if (line && onSameRow(line, span) && span.left > line.right - height && span.left < line.right + height * 2) {
+          line.spans.push(span);
+          line.right = Math.max(line.right, span.right);
+          if (span.right - span.left > line.widest) {
+            Object.assign(line, { widest: span.right - span.left, top: span.top, bottom: span.bottom });
           }
+        } else {
+          const { left, right, top, bottom } = span;
+          lines.push({ spans: [span], left, right, top, bottom, widest: right - left });
         }
-      }
-
-      for (const line of lines) {
-        line.spans.sort((a, b) => a.left - b.left);
-        line.firstSpan = line.spans[0];
-        line.lastSpan = line.spans.at(-1);
-        line.height = line.bottom - line.top;
       }
       return lines;
     }
 
-    function getOrComputePageGeometry(textLayer) {
-      if (!textLayer) return null;
-      const pageWrapper = textLayer.closest('.pdf-page-wrapper');
-      const pageNum = pageWrapper ? Number(pageWrapper.id.replace('pdf-page-wrapper-', '')) : null;
-
-      if (pageNum && pageGeometryCache.has(pageNum)) {
-        return pageGeometryCache.get(pageNum);
-      }
-
-      const spans = Array.from(textLayer.querySelectorAll('span'));
-      if (spans.length === 0) return null;
-
-      const pageRect = textLayer.getBoundingClientRect();
-      if (!pageRect.width || !pageRect.height) return null;
-
-      const spanInfos = extractSpanInfos(spans, pageRect);
-      if (spanInfos.length === 0) return null;
-
-      spanInfos.sort((a, b) => {
-        if (Math.abs(a.centerY - b.centerY) > 6) {
-          return a.centerY - b.centerY;
-        }
-        return a.left - b.left;
+    // Yukarıdan aşağı kesintisiz akan satırlar bir bölümdür; akış yukarı dönünce ya da uzağa atlayınca yenisi başlar
+    function groupLinesIntoFlows(lines) {
+      const flows = [];
+      lines.forEach((line, i) => {
+        const before = lines[i - 1];
+        if (!before || line.bottom <= before.top + 1 || line.top - before.bottom > heightOf(line) * 3) flows.push({ lines: [], left: Infinity, right: 0, top: Infinity, bottom: 0 });
+        const flow = flows.at(-1);
+        flow.lines.push(line);
+        flow.left = Math.min(flow.left, line.left);
+        flow.right = Math.max(flow.right, line.right);
+        flow.top = Math.min(flow.top, line.top);
+        flow.bottom = Math.max(flow.bottom, line.bottom);
       });
-
-      const lines = groupSpansIntoLines(spanInfos);
-      const geometry = {
-        pageNum: pageNum,
-        pageWidth: pageRect.width,
-        pageHeight: pageRect.height,
-        lines: lines
-      };
-
-      if (pageNum) {
-        pageGeometryCache.set(pageNum, geometry);
-      }
-
-      return geometry;
+      return flows;
     }
 
-    function getSafeTextNode(spanInfo) {
-      let node = spanInfo.textNode;
-      if (node.nodeType !== Node.TEXT_NODE) {
-        node = node.firstChild || node;
+    // Bazı PDF'lerde önce alt bilgi, sonra gövde yazılıdır. Seçim yazılış sırasını izlediği için
+    // bütünüyle yukarıda duran bölüm öne alınır; sayfada hiçbir şeyin yeri değişmez.
+    function putTextLayerInReadingOrder(textLayer) {
+      delete textLayer.writtenOrder;
+      const flows = groupLinesIntoFlows(joinSpansIntoLines(readSpans(textLayer)));
+      const { height } = textLayer.getBoundingClientRect();
+      const margin = height * 0.1;
+      const isHeader = flow => flow.lines.length < 3 && flow.bottom < margin;
+      const isFooter = flow => flow.lines.length < 3 && flow.top > height - margin;
+      // Yan yana sütunların sırasına karışılmaz: hizaları örtüşmeyen iki bölümden biri alt ya da üst bilgi olmalı
+      const goesBefore = (flow, other) => other.top >= flow.bottom - 1
+        && ((other.left < flow.right && flow.left < other.right) || isHeader(flow) || isFooter(other));
+      const ordered = [];
+      for (const flow of flows) {
+        let at = ordered.length;
+        while (at > 0 && goesBefore(flow, ordered[at - 1])) at--;
+        ordered.splice(at, 0, flow);
       }
-      return node;
+      if (ordered.every((flow, i) => flow === flows[i])) return;
+
+      const flowStarting = new Map(flows.map(flow => [flow.lines[0].spans[0].el, flow]));
+      const nodes = new Map(flows.map(flow => [flow, []]));
+      let current = flows[0];
+      textLayer.writtenOrder = [...textLayer.childNodes]; // kitap içi arama eşleşmeleri bu sırayla sayar
+      for (const node of textLayer.writtenOrder) {
+        current = flowStarting.get(node) || current;
+        nodes.get(current).push(node);
+      }
+      for (const flow of ordered) {
+        textLayer.append(...nodes.get(flow));
+        if (textLayer.lastChild.nodeName !== 'BR') textLayer.append(document.createElement('br'));
+      }
     }
 
-    function getNodeLength(node) {
-      if (node.nodeType === Node.TEXT_NODE) {
-        return node.nodeValue ? node.nodeValue.length : 0;
-      }
-      return node.textContent ? node.textContent.length : 0;
-    }
+    const sharesColumn = (a, b) => a.left < b.right && b.left < a.right;
 
-    function findBestLineForY(lines, pageY) {
-      if (pageY < lines[0].top) return { bestLine: lines[0], bestLineIdx: 0 };
-      if (pageY > lines.at(-1).bottom) return { bestLine: lines.at(-1), bestLineIdx: lines.length - 1 };
-
-      for (let i = 0; i < lines.length; i++) {
-        const cur = lines[i];
-        const prev = i > 0 ? lines[i - 1] : null;
-        const next = i < lines.length - 1 ? lines[i + 1] : null;
-
-        const topBoundary = prev ? (prev.bottom + cur.top) / 2 : cur.top - 30;
-        const bottomBoundary = next ? (cur.bottom + next.top) / 2 : cur.bottom + 30;
-
-        if (pageY >= topBoundary && pageY <= bottomBoundary) {
-          return { bestLine: cur, bestLineIdx: i };
+    function getPageLines(textLayer) {
+      const cached = pageLinesCache.get(textLayer);
+      if (cached) return cached;
+      const lines = joinSpansIntoLines(readSpans(textLayer));
+      // Kısa bir satırın yanındaki boşluk da sütunun sonuna kadar o satırındır
+      const walls = new Map(lines.map(line => {
+        const beside = lines.filter(other => other !== line && other.top < line.bottom && other.bottom > line.top);
+        return [line, {
+          left: Math.max(...beside.filter(other => other.right <= line.left).map(other => other.right)),
+          right: Math.min(...beside.filter(other => other.left >= line.right).map(other => other.left))
+        }];
+      }));
+      for (const flow of groupLinesIntoFlows(lines)) {
+        for (const line of flow.lines) {
+          const column = flow.lines.filter(other => sharesColumn(line, other));
+          const wallLeft = Math.max(...column.map(other => walls.get(other).left).filter(wall => wall <= line.left));
+          const wallRight = Math.min(...column.map(other => walls.get(other).right).filter(wall => wall >= line.right));
+          // Sayfa numarası ya da ortadaki kısa başlık sütunun genişliğini belirlemez
+          const widest = Math.max(...column.map(other => other.right - other.left));
+          const wide = column.filter(other => other.right - other.left > widest / 2);
+          line.reachLeft = Math.min(line.left, ...wide.filter(other => other.left >= wallLeft).map(other => other.left));
+          line.reachRight = Math.max(line.right, ...wide.filter(other => other.right <= wallRight).map(other => other.right));
         }
       }
-
-      return { bestLine: lines.at(-1), bestLineIdx: lines.length - 1 };
+      pageLinesCache.set(textLayer, lines);
+      return lines;
     }
 
-    function findCaretByPoint(clientX, clampedClientY, textLayer, bestLineIdx) {
-      if (document.caretPositionFromPoint) {
-        const pos = document.caretPositionFromPoint(clientX, clampedClientY);
-        if (pos?.offsetNode && textLayer.contains(pos.offsetNode)) {
-          return {
-            node: pos.offsetNode,
-            offset: pos.offset,
-            lineIdx: bestLineIdx
-          };
-        }
-      } else {
-        const legacyFnName = 'caretRange' + 'FromPoint';
-        const getLegacyRange = document[legacyFnName];
-        if (typeof getLegacyRange === 'function') {
-          const range = getLegacyRange.call(document, clientX, clampedClientY);
-          if (range?.startContainer && textLayer.contains(range.startContainer)) {
-            return {
-              node: range.startContainer,
-              offset: range.startOffset,
-              lineIdx: bestLineIdx
-            };
-          }
+    // İmlecin en yakınındaki satır. Yandaki uzun boşlukta asıl belirleyici imlecin yüksekliğidir
+    function findNearestLine(lines, x, y) {
+      let nearest = null;
+      let shortest = Infinity;
+      for (const line of lines) {
+        const across = Math.max(line.reachLeft - x, x - line.reachRight, 0);
+        const down = Math.max(line.top - y, y - line.bottom, 0);
+        const aside = Math.min(across, heightOf(line)) + Math.max(0, across - heightOf(line)) / 4;
+        // Eşitlikte ortası ve kendisi daha yakın olan
+        const tie = Math.abs(y - (line.top + line.bottom) / 2) + Math.max(line.left - x, x - line.right, 0);
+        const distance = Math.hypot(aside, down) + tie / 1000;
+        if (distance < shortest) {
+          shortest = distance;
+          nearest = line;
         }
       }
-      return null;
+      return nearest;
     }
 
-    function findCaretBySpanInterpolation(bestLine, pageX, bestLineIdx) {
-      let closestSpan = bestLine.spans[0];
-      let minDistance = Infinity;
-      for (const s of bestLine.spans) {
-        if (pageX >= s.left && pageX <= s.right) {
-          closestSpan = s;
-          break;
-        }
-        const dist = Math.min(Math.abs(pageX - s.left), Math.abs(pageX - s.right));
-        if (dist < minDistance) {
-          minDistance = dist;
-          closestSpan = s;
-        }
-      }
-
-      const node = getSafeTextNode(closestSpan);
-      const textLen = getNodeLength(node);
-      const ratio = Math.max(0, Math.min(1, (pageX - closestSpan.left) / (closestSpan.width || 1)));
-      const charOffset = Math.round(ratio * textLen);
-
-      return {
-        node: node,
-        offset: Math.max(0, Math.min(textLen, charOffset)),
-        lineIdx: bestLineIdx
-      };
+    // Sürüklerken seçim, öbür sütunun yazısına girilene kadar kendi sütununda kalır
+    function findLineInDrag(lines, x, y) {
+      const nearest = findNearestLine(lines, x, y);
+      const last = textDrag?.line;
+      if (!lines.includes(last)) return nearest;
+      const own = findNearestLine(lines.filter(line => sharesColumn(line, last)), x, y);
+      const notThereYet = (x < nearest.reachLeft && own.reachLeft <= x) || (x > nearest.reachRight && own.reachRight >= x);
+      return notThereYet ? own : nearest;
     }
 
-    function findCaretPositionInPage(textLayer, geometry, clientX, clientY) {
-      if (!geometry?.lines?.length) return null;
-      const pageRect = textLayer.getBoundingClientRect();
-      const pageX = clientX - pageRect.left;
-      const pageY = clientY - pageRect.top;
-
-      const { bestLine, bestLineIdx } = findBestLineForY(geometry.lines, pageY);
-
-      if (pageX <= bestLine.left + 6) {
-        const node = getSafeTextNode(bestLine.firstSpan);
-        return {
-          node: node,
-          offset: 0,
-          lineIdx: bestLineIdx,
-          isStartOfLine: true
-        };
-      }
-
-      if (pageX >= bestLine.right - 6) {
-        const node = getSafeTextNode(bestLine.lastSpan);
-        return {
-          node: node,
-          offset: getNodeLength(node),
-          lineIdx: bestLineIdx,
-          isEndOfLine: true
-        };
-      }
-
-      const clampedClientY = pageRect.top + bestLine.centerY;
-      const browserCaret = findCaretByPoint(clientX, clampedClientY, textLayer, bestLineIdx);
-      if (browserCaret) return browserCaret;
-
-      return findCaretBySpanInterpolation(bestLine, pageX, bestLineIdx);
+    function charBox(node, offset) {
+      const range = document.createRange();
+      range.setStart(node, offset);
+      range.setEnd(node, offset + 1);
+      return range.getBoundingClientRect();
     }
 
-    function findPageWrapperAtPoint(clientX, clientY) {
+    // İmlecin solunda kalan harf sayısı; `whole` verilirse yarısı geçilen harf de imlecin altında sayılır
+    function countCharsBefore(span, clientX, whole) {
+      const rtl = span.el.dir === 'rtl';
+      let low = 0;
+      let high = span.node.length;
+      while (low < high) {
+        const mid = (low + high) >> 1;
+        const box = charBox(span.node, mid);
+        const edge = whole ? (rtl ? box.left : box.right) : (box.left + box.right) / 2;
+        if (rtl ? edge > clientX : edge < clientX) low = mid + 1;
+        else high = mid;
+      }
+      return low;
+    }
+
+    const lineStart = line => ({ node: line.spans[0].node, offset: 0, line });
+    const lineEnd = line => ({ node: line.spans.at(-1).node, offset: line.spans.at(-1).node.length, line });
+
+    // Ekrandaki bir noktaya en yakın harf arası. `whole`: noktanın altındaki harfin başı
+    function caretAt(clientX, clientY, whole = false) {
       const container = document.getElementById('pdf-canvas-container');
-      if (!container) return null;
+      const view = container.getBoundingClientRect();
+      const x = clamp(clientX, view.left, view.left + container.clientWidth - 1);
+      const y = clamp(clientY, view.top, view.top + container.clientHeight - 1);
+      const textLayer = findPageWrapperAtPoint(x, y)?.querySelector('.textLayer');
+      const lines = textLayer ? getPageLines(textLayer) : [];
+      if (lines.length === 0) return null;
 
-      const cached = selectionDragState?.lastPageWrapper || selectionDragState?.anchorPageWrapper;
-      if (cached && cached.isConnected && typeof pdfIsSpreadMode !== 'undefined' && !pdfIsSpreadMode) {
-        const cr = cached.getBoundingClientRect();
-        if (clientY >= cr.top && clientY <= cr.bottom) {
-          return cached;
-        }
-      }
-
-      const elements = document.elementsFromPoint(clientX, clientY);
-      for (const el of elements) {
-        const wrapper = el.closest('.pdf-page-wrapper');
-        if (wrapper) return wrapper;
-      }
-
-      // Binary search fallback when clicked/dragged horizontally in margins outside the page wrapper
-      if (typeof pdfPageCount === 'number' && pdfPageCount > 0) {
-        let low = 1;
-        let high = pdfPageCount;
-        while (low <= high) {
-          const mid = (low + high) >> 1;
-          const w = document.getElementById(`pdf-page-wrapper-${mid}`);
-          if (!w) break;
-          const row = (typeof pdfIsSpreadMode !== 'undefined' && pdfIsSpreadMode) ? w.closest('.pdf-spread-row') : null;
-          const r = (row || w).getBoundingClientRect();
-          if (clientY < r.top) {
-            high = mid - 1;
-          } else if (clientY > r.bottom) {
-            low = mid + 1;
-          } else {
-            if (!row) return w;
-            const rowWrappers = row.querySelectorAll('.pdf-page-wrapper');
-            let closest = w;
-            let bestDist = Infinity;
-            for (let i = 0; i < rowWrappers.length; i++) {
-              const rw = rowWrappers[i];
-              const rr = rw.getBoundingClientRect();
-              const dist = clientX < rr.left ? (rr.left - clientX) : (clientX > rr.right ? clientX - rr.right : 0);
-              if (dist < bestDist) {
-                bestDist = dist;
-                closest = rw;
-              }
-            }
-            return closest;
-          }
-        }
-      }
-
-      return null;
+      const page = textLayer.getBoundingClientRect();
+      const line = findLineInDrag(lines, x - page.left, y - page.top);
+      const far = heightOf(line) * 1.5;
+      if (y - page.top < line.top - far) return lineStart(line);
+      if (y - page.top > line.bottom + far) return lineEnd(line);
+      const gap = span => Math.max(span.left - (x - page.left), x - page.left - span.right, 0);
+      const span = line.spans.reduce((best, other) => (gap(other) < gap(best) ? other : best));
+      return { node: span.node, offset: countCharsBefore(span, x, whole), line };
     }
 
-    function registerTextLayerForSelection(textLayerDiv, endDiv) {
-      if (!textLayerDiv || !endDiv) return;
-      activeTextLayersMap.set(textLayerDiv, endDiv);
-      enableGlobalSelectionListener();
-    }
-
-    function unregisterTextLayerForSelection(textLayerDiv) {
-      if (!textLayerDiv) return;
-      const endDiv = activeTextLayersMap.get(textLayerDiv);
-      if (endDiv && endDiv.parentElement === textLayerDiv) {
-        endDiv.remove();
-      }
-      activeTextLayersMap.delete(textLayerDiv);
-      if (activeTextLayersMap.size === 0) {
-        if (selectionChangeAbortController) {
-          try { selectionChangeAbortController.abort(); } catch (_) {}
-          selectionChangeAbortController = null;
-        }
-        prevSelectionRange = null;
-      }
-    }
-
-    function resetAllEndOfContent() {
-      activeTextLayersMap.forEach((end, textLayer) => {
-        if (textLayer?.contains(end)) {
-          textLayer.append(end);
-          end.style.width = "";
-          end.style.height = "";
-          end.style.top = "";
-        }
-        if (end) end.classList.remove("active");
-      });
-      prevSelectionRange = null;
-    }
-
-    function getActiveTextLayersFromSelection(selection, activeLayers) {
-      const activeTextLayers = new Set();
-      for (let i = 0; i < selection.rangeCount; i++) {
-        const range = selection.getRangeAt(i);
-        for (const textLayerDiv of activeLayers.keys()) {
-          if (!activeTextLayers.has(textLayerDiv) && range.intersectsNode(textLayerDiv)) {
-            activeTextLayers.add(textLayerDiv);
-          }
-        }
-      }
-      return activeTextLayers;
-    }
-
-    function updateEndOfContentLayer(textLayerDiv, endDiv, isActive) {
-      if (isActive) {
-        endDiv.classList.add("active");
-      } else {
-        if (textLayerDiv.contains(endDiv)) {
-          textLayerDiv.append(endDiv);
-          endDiv.style.width = "";
-          endDiv.style.height = "";
-          endDiv.style.top = "";
-        }
-        endDiv.classList.remove("active");
-      }
-    }
-
-    function enableGlobalSelectionListener() {
-      if (selectionChangeAbortController) return;
-      selectionChangeAbortController = new AbortController();
-      const signal = selectionChangeAbortController.signal;
-
-      // Pointer down: initiate smart geometric selection ONLY for mouse/pen margin drags
-      // (Touch events pass through untouched for 60fps native touch scrolling, pinch & tap-to-toggle;
-      // direct span clicks pass through for native double-click word & triple-click paragraph selection!)
-      document.addEventListener("pointerdown", (evt) => {
-        if (evt.pointerType === 'touch') return;
-        if (evt.button !== 0 && evt.button !== undefined) return;
-        if (isDocReaderMode) return;
-
-        // Ignore clicks on floating UI widgets
-        if (evt.target.closest('#pdf-floating-bar') ||
-            evt.target.closest('#pdf-search-bar') ||
-            evt.target.closest('.pdf-note-modal') ||
-            evt.target.closest('.sticky-note-marker')) {
-          return;
-        }
-
-        const container = document.getElementById('pdf-canvas-container');
-        if (!container?.contains(evt.target)) {
-          return;
-        }
-
-        // Allow native double/triple-click word/paragraph selection and direct span selection
-        if (evt.detail > 1 || evt.target.closest('.textLayer span') || evt.target.closest('.doc-reader-sheet')) {
-          return;
-        }
-
-        let pageWrapper = evt.target.closest('.pdf-page-wrapper');
-        if (!pageWrapper) {
-          pageWrapper = findPageWrapperAtPoint(evt.clientX, evt.clientY);
-        }
-        if (!pageWrapper) {
-          clearSelection();
-          return;
-        }
-
-        const textLayer = pageWrapper.querySelector('.textLayer');
-        if (!textLayer) return;
-
-        const geometry = getOrComputePageGeometry(textLayer);
-        if (!geometry) return;
-
-        const hit = findCaretPositionInPage(textLayer, geometry, evt.clientX, evt.clientY);
-        if (!hit?.node) return;
-
-        // Margin/whitespace click: anchor cleanly at nearest line edge without full-page selection bleed
-        evt.preventDefault();
-
-        selectionDragState = {
-          startX: evt.clientX,
-          startY: evt.clientY,
-          anchorNode: hit.node,
-          anchorOffset: hit.offset,
-          anchorTextLayer: textLayer,
-          anchorPageWrapper: pageWrapper,
-          anchorLineIdx: hit.lineIdx,
-          isDragging: false,
-          isMarginStart: true
-        };
-
-        const sel = window.getSelection();
-        try {
-          sel.collapse(hit.node, hit.offset);
-        } catch (_) {}
-      }, { signal });
-
-      let selectionMoveRaf = 0;
-      let pendingMoveCoords = null;
-
-      const applySelectionMove = () => {
-        selectionMoveRaf = 0;
-        if (!selectionDragState || !pendingMoveCoords) return;
-        const { clientX, clientY } = pendingMoveCoords;
-
-        const pageWrapper = findPageWrapperAtPoint(clientX, clientY) || selectionDragState.anchorPageWrapper;
-        if (!pageWrapper) return;
-        selectionDragState.lastPageWrapper = pageWrapper;
-
-        const textLayer = pageWrapper.querySelector('.textLayer');
-        if (!textLayer) return;
-
-        const geometry = getOrComputePageGeometry(textLayer);
-        if (!geometry) return;
-
-        const hit = findCaretPositionInPage(textLayer, geometry, clientX, clientY);
-        if (!hit?.node) return;
-
-        const sel = window.getSelection();
-        try {
-          sel.setBaseAndExtent(
-            selectionDragState.anchorNode,
-            selectionDragState.anchorOffset,
-            hit.node,
-            hit.offset
-          );
-        } catch (_) {}
+    // İmlecin üstünde olduğu, kenar boşluğunda ya da iki sayfa arasındaysa en yakınındaki sayfa
+    function findPageWrapperAtPoint(clientX, clientY) {
+      const under = document.elementsFromPoint(clientX, clientY).map(el => el.closest('.pdf-page-wrapper')).find(Boolean);
+      if (under) return under;
+      const rowOf = page => {
+        const wrapper = document.getElementById(`pdf-page-wrapper-${page}`);
+        return wrapper?.closest('.pdf-spread-row') || wrapper;
       };
+      let low = 1;
+      let high = pdfPageCount;
+      while (low < high) {
+        const mid = (low + high) >> 1;
+        const row = rowOf(mid);
+        if (!row) return null;
+        if (row.getBoundingClientRect().bottom < clientY) low = mid + 1;
+        else high = mid;
+      }
+      let row = rowOf(low);
+      const above = low > 1 ? rowOf(low - 1) : null;
+      if (row && above && clientY - above.getBoundingClientRect().bottom < row.getBoundingClientRect().top - clientY) row = above;
+      if (!row?.classList.contains('pdf-spread-row')) return row;
+      const away = page => {
+        const box = page.getBoundingClientRect();
+        return Math.max(box.left - clientX, clientX - box.right, 0);
+      };
+      return [...row.querySelectorAll('.pdf-page-wrapper')].reduce((best, page) => (away(page) < away(best) ? page : best));
+    }
 
-      signal.addEventListener('abort', () => {
-        if (selectionMoveRaf) {
-          cancelAnimationFrame(selectionMoveRaf);
-          selectionMoveRaf = 0;
-        }
-        pendingMoveCoords = null;
-      }, { once: true });
+    // ── Fareyle seçme ──────────────────────────────────────────────────────────────
 
-      // Pointer move: coalesce selection geometry updates to at most once per animation frame
-      document.addEventListener("pointermove", (evt) => {
-        if (!selectionDragState) return;
+    const isWordChar = ch => /[\p{L}\p{M}\p{N}'’\u00AD-]/u.test(ch);
 
-        const dx = evt.clientX - selectionDragState.startX;
-        const dy = evt.clientY - selectionDragState.startY;
-        const dist = Math.hypot(dx, dy);
+    function wordAround(caret) {
+      const chars = [];
+      caret.line.spans.forEach((span, i) => {
+        const before = caret.line.spans[i - 1];
+        if (before && span.left - before.right > heightOf(span) * 0.15) chars.push(null); // kelime arası
+        for (let offset = 0; offset < span.node.length; offset++) chars.push({ node: span.node, offset });
+      });
+      const inWord = at => Boolean(at) && isWordChar(at.node.data[at.offset]);
+      let start = chars.findIndex(at => at?.node === caret.node && at.offset === Math.min(caret.offset, caret.node.length - 1));
+      let end = start;
+      while (inWord(chars[start]) && inWord(chars[start - 1])) start--;
+      while (inWord(chars[end]) && inWord(chars[end + 1])) end++;
+      return [{ ...chars[start], line: caret.line }, { node: chars[end].node, offset: chars[end].offset + 1, line: caret.line }];
+    }
 
-        if (!selectionDragState.isDragging && dist < 4) {
-          return;
-        }
+    // Tek basış harf harf, çift basış kelime kelime, üç basış satır satır seçer
+    function unitAt(clientX, clientY, unit) {
+      const caret = caretAt(clientX, clientY, unit === 'word');
+      if (!caret) return null;
+      if (unit === 'word') return wordAround(caret);
+      if (unit === 'line') return [lineStart(caret.line), lineEnd(caret.line)];
+      return [caret, caret];
+    }
 
-        selectionDragState.isDragging = true;
-        isUserSelectingText = true;
-        pendingMoveCoords = { clientX: evt.clientX, clientY: evt.clientY };
+    function comesBefore(a, b) {
+      if (a.node === b.node) return a.offset < b.offset;
+      return Boolean(a.node.compareDocumentPosition(b.node) & Node.DOCUMENT_POSITION_FOLLOWING);
+    }
 
-        if (!selectionMoveRaf) {
-          selectionMoveRaf = requestAnimationFrame(applySelectionMove);
-        }
-      }, { signal });
+    function extendTextDrag() {
+      const [start, end] = textDrag.from;
+      const to = start.node.isConnected && unitAt(textDrag.x, textDrag.y, textDrag.unit);
+      if (!to) return;
+      textDrag.line = to[0].line;
+      const [base, tip] = comesBefore(to[0], start) ? [end, to[0]] : [start, to[1]];
+      window.getSelection().setBaseAndExtent(base.node, base.offset, tip.node, tip.offset);
+    }
 
-      // Pointer up: complete selection and position floating action bar
-      document.addEventListener("pointerup", () => {
-        if (selectionMoveRaf) {
-          cancelAnimationFrame(selectionMoveRaf);
-          selectionMoveRaf = 0;
-        }
-        if (selectionDragState) {
-          if (selectionDragState.isDragging && pendingMoveCoords) {
-            applySelectionMove();
+    function startTextDrag(evt) {
+      const container = document.getElementById('pdf-canvas-container');
+      if (evt.button !== 0 || lastPointerType === 'touch' || isDocReaderMode || !container?.contains(evt.target)) return;
+      if (evt.target.closest('button, a, input, textarea, .sticky-note-marker')) return;
+      const view = container.getBoundingClientRect();
+      if (evt.clientX >= view.left + container.clientWidth || evt.clientY >= view.top + container.clientHeight) return; // kaydırma çubuğu
+
+      const unit = ['char', 'word', 'line'][clamp(evt.detail, 1, 3) - 1];
+      let from = unitAt(evt.clientX, evt.clientY, unit);
+      if (!from) return;
+      evt.preventDefault();
+      container.focus({ preventScroll: true });
+      hideFloatingBar();
+
+      const selection = window.getSelection();
+      const extend = evt.shiftKey && !selection.isCollapsed && container.contains(selection.anchorNode)
+        && selection.anchorNode.nodeType === Node.TEXT_NODE;
+      if (extend) {
+        const anchor = { node: selection.anchorNode, offset: selection.anchorOffset };
+        from = [anchor, anchor];
+      }
+      textDrag = { unit, from, line: from[0].line, startX: evt.clientX, startY: evt.clientY, x: evt.clientX, y: evt.clientY, moved: extend || unit !== 'char', frame: 0 };
+      if (textDrag.moved) extendTextDrag();
+      else selection.removeAllRanges();
+    }
+
+    function scheduleTextDrag() {
+      textDrag.frame ||= requestAnimationFrame(stepTextDrag);
+    }
+
+    function stepTextDrag(now) {
+      if (!textDrag) return;
+      textDrag.frame = 0;
+      // İmleç kenara yaklaşınca sayfa kayar, seçim sürer; ne kadar taşarsa o kadar hızlı
+      const elapsed = Math.min(50, now - (textDrag.lastStep || now - 16));
+      textDrag.lastStep = now;
+      const container = document.getElementById('pdf-canvas-container');
+      const view = container.getBoundingClientRect();
+      const push = (at, low, high) => {
+        const past = at < low ? at - low : Math.max(0, at - high);
+        return clamp(past * 0.02, -1.8, 1.8) * elapsed;
+      };
+      const { scrollLeft, scrollTop } = container;
+      container.scrollBy(
+        push(textDrag.x, view.left + 8, view.left + container.clientWidth - 8),
+        push(textDrag.y, view.top + 32, view.top + container.clientHeight - 32)
+      );
+      extendTextDrag();
+      if (container.scrollTop !== scrollTop || container.scrollLeft !== scrollLeft) scheduleTextDrag();
+    }
+
+    function finishTextDrag() {
+      if (!textDrag) return;
+      cancelAnimationFrame(textDrag.frame);
+      if (textDrag.moved) {
+        extendTextDrag();
+        handleTextSelection();
+      } else {
+        clearSelection();
+      }
+      textDrag = null;
+      isUserSelectingText = false;
+    }
+
+    document.addEventListener('pointerdown', evt => { lastPointerType = evt.pointerType; }, true);
+    document.addEventListener('mousedown', startTextDrag);
+    document.addEventListener('pointermove', evt => {
+      if (!textDrag) return;
+      if (!(evt.buttons & 1)) { // düğme pencerenin dışında bırakılmış
+        finishTextDrag();
+        return;
+      }
+      textDrag.x = evt.clientX;
+      textDrag.y = evt.clientY;
+      textDrag.moved ||= Math.hypot(evt.clientX - textDrag.startX, evt.clientY - textDrag.startY) >= 4;
+      if (!textDrag.moved) return;
+      isUserSelectingText = true;
+      scheduleTextDrag();
+    });
+    document.addEventListener('pointerup', () => {
+      finishTextDrag();
+      pdfTextLayers.forEach(resetTextLayerEnd);
+    });
+    document.addEventListener('pointercancel', finishTextDrag);
+    document.addEventListener('scroll', () => { if (textDrag?.moved) scheduleTextDrag(); }, true);
+    document.addEventListener('click', evt => openDrawnHighlight(evt), true);
+    document.addEventListener('selectionchange', () => {
+      if (pdfTextLayers.size === 0) return;
+      selectionPaintFrame ||= requestAnimationFrame(paintSelection);
+      if (!textDrag) steadyNativeSelection();
+    });
+
+    // ── Seçimin boyası ─────────────────────────────────────────────────────────────
+
+    // Sıralı bir listede koşulu sağlayan ilk öğenin yeri
+    function firstWhere(list, test) {
+      let low = 0;
+      let high = list.length;
+      while (low < high) {
+        const mid = (low + high) >> 1;
+        if (test(list[mid])) high = mid;
+        else low = mid + 1;
+      }
+      return low;
+    }
+
+    // Seçimin bu sayfadaki satırları, sayfanın sol üst köşesine göre
+    function getSelectedLineBoxes(range, textLayer) {
+      const endsBefore = ({ node }) => range.comparePoint(node, node.length) < 0;
+      const startsAfter = ({ node }) => range.comparePoint(node, 0) > 0;
+      const page = textLayer.getBoundingClientRect();
+      const lines = getPageLines(textLayer);
+      const first = firstWhere(lines, line => !endsBefore(line.spans.at(-1)));
+      const last = firstWhere(lines, line => startsAfter(line.spans[0])) - 1;
+      const boxes = [];
+      for (let i = first; i <= last; i++) {
+        const line = lines[i];
+        let { left, right } = line;
+        if (i === first || i === last) { // ucu ortada kalabilir
+          const parts = line.spans.slice(firstWhere(line.spans, span => !endsBefore(span)), firstWhere(line.spans, startsAfter));
+          left = Infinity;
+          right = -Infinity;
+          for (const { node } of parts) {
+            const part = document.createRange();
+            part.setStart(node, node === range.startContainer ? range.startOffset : 0);
+            part.setEnd(node, node === range.endContainer ? range.endOffset : node.length);
+            if (!part.toString().trim()) continue;
+            const box = part.getBoundingClientRect();
+            left = Math.min(left, box.left - page.left);
+            right = Math.max(right, box.right - page.left);
           }
-          pendingMoveCoords = null;
-          if (selectionDragState.isDragging) {
-            handleTextSelection();
-          } else {
-            clearSelection();
-          }
-          selectionDragState = null;
-        } else {
-          pendingMoveCoords = null;
         }
-        isUserSelectingText = false;
-        resetAllEndOfContent();
-      }, { signal });
+        if (right - left > 1) boxes.push({ left, top: line.top, width: right - left, height: heightOf(line) });
+      }
+      return boxes;
+    }
 
-      document.addEventListener("mouseup", () => {
-        isUserSelectingText = false;
-        resetAllEndOfContent();
-      }, { signal });
-
-      // selectionchange: Mozilla PDF.js endOfContent stabilizer for native span/word/touch selection
-      document.addEventListener("selectionchange", () => {
-        if (selectionDragState?.isDragging) {
-          return;
+    function paintSelection() {
+      selectionPaintFrame = 0;
+      const selection = window.getSelection();
+      const range = selection.isCollapsed || selection.rangeCount === 0 ? null : selection.getRangeAt(0);
+      // Önce hepsi ölçülür, sonra hepsi çizilir; sırası karışırsa tarayıcı sayfayı her seferinde baştan dizer
+      const drawings = [...pdfTextLayers.keys()].map(textLayer => ({
+        textLayer,
+        boxes: range?.intersectsNode(textLayer) ? getSelectedLineBoxes(range, textLayer) : []
+      }));
+      for (const { textLayer, boxes } of drawings) {
+        let paint = textLayer.previousElementSibling;
+        if (!paint?.classList.contains('pdf-selection-layer')) {
+          paint = document.createElement('div');
+          paint.className = 'pdf-selection-layer';
+          textLayer.before(paint);
         }
+        if (boxes.length === 0 && paint.childElementCount === 0) continue;
+        paint.replaceChildren(...boxes.map(box => {
+          const mark = document.createElement('i');
+          for (const side in box) mark.style[side] = `${box[side]}px`;
+          return mark;
+        }));
+      }
+    }
 
-        const selection = document.getSelection();
-        if (!selection || selection.rangeCount === 0) {
-          resetAllEndOfContent();
-          return;
-        }
+    // ── Metin katmanlarının kaydı ve dokunmatik seçim ──────────────────────────────
 
-        const activeTextLayers = getActiveTextLayersFromSelection(selection, activeTextLayersMap);
+    function registerTextLayerForSelection(textLayer) {
+      putTextLayerInReadingOrder(textLayer);
+      const end = document.createElement('div');
+      end.className = 'endOfContent';
+      textLayer.append(end);
+      pdfTextLayers.set(textLayer, end);
+    }
 
-        for (const [textLayerDiv, endDiv] of activeTextLayersMap) {
-          updateEndOfContentLayer(textLayerDiv, endDiv, activeTextLayers.has(textLayerDiv));
-        }
-      }, { signal });
+    function unregisterTextLayerForSelection(textLayer) {
+      pageLinesCache.delete(textLayer);
+      pdfTextLayers.get(textLayer)?.remove();
+      pdfTextLayers.delete(textLayer);
+      textLayer?.parentElement?.querySelector('.pdf-selection-layer')?.replaceChildren();
+    }
+
+    function resetTextSelection() {
+      if (textDrag) cancelAnimationFrame(textDrag.frame);
+      textDrag = null;
+      steadiedRange = null;
+      isUserSelectingText = false;
+      pdfTextLayers.clear();
+    }
+
+    function resetTextLayerEnd(end, textLayer) {
+      end.classList.remove('active');
+      end.style.userSelect = '';
+      textLayer.append(end);
+      steadiedRange = null;
+    }
+
+    // Tarayıcının kendi seçiminde boşluğa gelince sayfa sonuna sıçramayı PDF.js'in yöntemi önler:
+    // boş öğe bütün sayfayı kaplar ve seçimin o an uzayan ucunun hemen yanında durur.
+    function steadyNativeSelection() {
+      const selection = window.getSelection();
+      const range = selection.isCollapsed || selection.rangeCount === 0 ? null : selection.getRangeAt(0);
+      pdfTextLayers.forEach((end, textLayer) => {
+        if (range?.intersectsNode(textLayer)) end.classList.add('active');
+        else resetTextLayerEnd(end, textLayer);
+      });
+      if (!range) return;
+
+      const movesStart = steadiedRange
+        && (range.compareBoundaryPoints(Range.END_TO_END, steadiedRange) === 0
+          || range.compareBoundaryPoints(Range.START_TO_END, steadiedRange) === 0);
+      let tip = movesStart ? range.startContainer : range.endContainer;
+      if (tip.nodeType === Node.TEXT_NODE) tip = tip.parentElement;
+      if (!movesStart && range.endOffset === 0) {
+        // Seçim bir öncekinin sonunda bitiyor; satır sonları ve boş öğe atlanır
+        let before = tip.previousElementSibling;
+        while (before && before.childNodes.length === 0) before = before.previousElementSibling;
+        tip = before || tip;
+      }
+      const end = pdfTextLayers.get(tip.parentElement?.closest('.textLayer'));
+      if (end && tip !== end) {
+        end.style.userSelect = 'text';
+        tip.parentElement.insertBefore(end, movesStart ? tip : tip.nextSibling);
+      }
+      steadiedRange = range.cloneRange();
     }
 
     function getPageWrapperFromRange(range) {
@@ -566,10 +529,49 @@
       const floatingBar = document.getElementById('pdf-floating-bar');
       if (!viewerEl || !floatingBar) return;
 
-      const rect = range.getBoundingClientRect();
-      if (rect.width === 0 && rect.height === 0) return;
-      const viewerRect = viewerEl.getBoundingClientRect();
+      const parts = splitSelectionByPage(range, text);
+      if (parts.length === 0) return;
 
+      pdfTouchedHighlight = null;
+      pdfSelectedText = text;
+      pdfSelectionParts = parts;
+      syncFloatingBarMode(null);
+      showFloatingBarNear(boundsOnScreen(parts));
+    }
+
+    // Seçili satırları çevreleyen kutu
+    function boundsOnScreen(parts) {
+      const boxes = parts.flatMap(({ page, coords }) => {
+        const box = document.getElementById(`pdf-page-wrapper-${page}`).getBoundingClientRect();
+        return coords.map(c => new DOMRect(box.left + c.left * box.width, box.top + c.top * box.height, c.width * box.width, c.height * box.height));
+      });
+      const left = Math.min(...boxes.map(box => box.left));
+      const top = Math.min(...boxes.map(box => box.top));
+      return new DOMRect(left, top, Math.max(...boxes.map(box => box.right)) - left, Math.max(...boxes.map(box => box.bottom)) - top);
+    }
+
+    // Seçim sayfa sonunu aşabilir; her sayfaya kendi payı çizilir
+    function splitSelectionByPage(range, text) {
+      const pages = [...document.querySelectorAll('#pdf-canvas-container .pdf-page-wrapper')].filter(page => range.intersectsNode(page));
+      return pages.map(wrapper => {
+        const part = range.cloneRange();
+        const layer = wrapper.querySelector('.textLayer') || wrapper;
+        if (!layer.contains(range.startContainer)) part.setStart(layer, 0);
+        if (!layer.contains(range.endContainer)) part.setEnd(layer, layer.childNodes.length);
+        const content = part.cloneContents();
+        content.querySelectorAll('.doc-sheet-kicker, .doc-sheet-footer').forEach(el => el.remove());
+        content.querySelectorAll('br, p, h1, h2, h3, h4, li, blockquote').forEach(el => el.after('\n'));
+        return {
+          page: Number(wrapper.id.replace('pdf-page-wrapper-', '')),
+          text: pages.length === 1 ? text : content.textContent.trim(),
+          coords: getSelectionCoordsRelativeToPage(part, wrapper)
+        };
+      }).filter(part => part.text && part.coords.length > 0);
+    }
+
+    function showFloatingBarNear(rect) {
+      const viewerRect = document.getElementById('custom-pdf-viewer').getBoundingClientRect();
+      const floatingBar = document.getElementById('pdf-floating-bar');
       floatingBar.classList.add('active');
       const barWidth = floatingBar.offsetWidth || 280;
       const barHeight = floatingBar.offsetHeight || 42;
@@ -583,10 +585,58 @@
 
       floatingBar.style.left = Math.max(10, Math.min(desiredLeft, Math.max(10, viewerRect.width - barWidth - 10))) + 'px';
       floatingBar.style.top = Math.max(10, desiredTop) + 'px';
-
-      pdfSelectedText = text;
-      pdfSelectionRanges = getSelectionCoordsRelativeToPage(range, pageWrapper);
     }
+
+    // Aynı çubuk yeni seçimi de, daha önce çizilmiş yeri de düzenler
+    function syncFloatingBarMode(highlight) {
+      const bar = document.getElementById('pdf-floating-bar');
+      bar.classList.toggle('is-drawn', Boolean(highlight));
+      bar.setAttribute('aria-label', highlight ? 'Çizili yer' : 'Seçili metin');
+      bar.querySelectorAll('.hl-color-btn').forEach(btn => btn.classList.toggle('is-current', Boolean(highlight) && btn.classList.contains(highlight.colorClass)));
+      document.getElementById('hl-note-btn').textContent = highlight && pdfNotes[highlight.id] ? 'Notu düzenle' : 'Not ekle';
+    }
+
+    function findHighlightAt(clientX, clientY) {
+      const wrapper = findPageWrapperAtPoint(clientX, clientY);
+      if (!wrapper) return null;
+      const page = Number.parseInt(wrapper.dataset.pageNum || wrapper.dataset.pageNumber || wrapper.id.replace('pdf-page-wrapper-', ''), 10);
+      const box = wrapper.getBoundingClientRect();
+      const x = (clientX - box.left) / box.width;
+      const y = (clientY - box.top) / box.height;
+      const line = c => x >= c.left && x <= c.left + c.width && y >= c.top && y <= c.top + c.height;
+      const highlight = (pdfHighlights[page] || []).findLast(h => h.coords.some(line));
+      if (!highlight) return null;
+      const c = highlight.coords.find(line);
+      return { page, highlight, rect: new DOMRect(box.left + c.left * box.width, box.top + c.top * box.height, c.width * box.width, c.height * box.height) };
+    }
+
+    // Çizili yere basınca çubuk onun üstünde açılır: rengi değişir, not eklenir ya da silinir
+    function openDrawnHighlight(evt) {
+      if (!evt.target.closest?.('#pdf-canvas-container') || evt.target.closest('a, button, input, .sticky-note-marker')) return;
+      if (window.getSelection()?.toString().trim()) return;
+      const hit = findHighlightAt(evt.clientX, evt.clientY);
+      if (!hit) return;
+      evt.stopPropagation(); // telefonda aynı dokunuş araçları gizlemesin
+      clearTimeout(selectionCheckTimer);
+      selectionCheckTimer = null;
+      pdfTouchedHighlight = { page: hit.page, id: hit.highlight.id };
+      pdfSelectedText = hit.highlight.text;
+      pdfSelectionParts = [{ page: hit.page, text: hit.highlight.text, coords: hit.highlight.coords }];
+      syncFloatingBarMode(hit.highlight);
+      showFloatingBarNear(hit.rect);
+    }
+
+    function getTouchedHighlight() {
+      return (pdfHighlights[pdfTouchedHighlight?.page] || []).find(h => h.id === pdfTouchedHighlight.id) || null;
+    }
+
+    function deleteTouchedHighlight() {
+      if (!pdfTouchedHighlight) return;
+      const { page, id } = pdfTouchedHighlight;
+      hideFloatingBar();
+      deleteHighlight(page, id);
+    }
+    window.deleteTouchedHighlight = deleteTouchedHighlight;
 
     // Handle Text Selection for highlights & floating bar positioning (deduplicated)
     function handleTextSelection() {
@@ -625,6 +675,7 @@
     function hideFloatingBar() {
       const bar = document.getElementById('pdf-floating-bar');
       if (bar) bar.classList.remove('active');
+      pdfTouchedHighlight = null;
     }
 
     function clearSelection() {
@@ -756,12 +807,22 @@
       return lines;
     }
 
-    // Fast O(spans) coordinates relative to page wrapper bounding box (zero per-character layout thrash)
+    // Seçilen satırların sayfaya oranı: çizgiler yakınlaştırınca da yerinde kalır
     function getSelectionCoordsRelativeToPage(range, pageWrapperOverride = null) {
       const pageWrapper = pageWrapperOverride || getPageWrapperFromRange(range);
       if (!pageWrapper) return [];
       const wrapperRect = pageWrapper.getBoundingClientRect();
       if (wrapperRect.width <= 0 || wrapperRect.height <= 0) return [];
+
+      const pdfTextLayer = isDocReaderMode ? null : pageWrapper.querySelector('.textLayer');
+      if (pdfTextLayer) {
+        return getSelectedLineBoxes(range, pdfTextLayer).map(box => ({
+          left: box.left / wrapperRect.width,
+          top: box.top / wrapperRect.height,
+          width: box.width / wrapperRect.width,
+          height: box.height / wrapperRect.height
+        }));
+      }
 
       const textNodes = collectTextNodesFromRange(range, pageWrapper);
       const rawRects = [];

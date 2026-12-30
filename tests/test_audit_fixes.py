@@ -10,7 +10,7 @@ import time
 from unittest.mock import patch
 
 import pytest
-from httpx import ASGITransport, AsyncClient
+from httpx2 import ASGITransport, AsyncClient
 
 from app.auth import _TOKEN_TTL, AUTH_STATE
 from app.config import CONFIG_DEFAULTS
@@ -26,7 +26,7 @@ async def test_login_page_renders_successfully():
         resp = await client.get("/login")
         assert resp.status_code == 200
         assert "text/html" in resp.headers.get("content-type", "")
-        assert "Giriş Yap" in resp.text
+        assert 'id="login-form"' in resp.text
         assert 'id="password"' in resp.text
         assert "favicon.svg" in resp.text
 

@@ -1,34 +1,23 @@
-/**
- * 🎨 Dijital Kütüphane - Unified Design Tokens (Single Source of Truth)
- * Conforms to Apple Books / Linear / Tesla Editorial Minimalist Standard.
- */
+/* tokens.css — Bütün ekranların ortak renk, yazı, boşluk ve hareket değişkenleri. */
 
 @layer tokens {
 :root {
-  /* ═══════════════ 1. PRIMITIVES & SCALES ═══════════════ */
-  --primitive-hue-warm: 35;
-  --primitive-hue-accent: 15;
-  --primitive-hue-info: 215;
-  --primitive-hue-success: 142;
-  --primitive-hue-warning: 38;
-  --primitive-hue-danger: 0;
-
   /* Typography Stacks */
   --font-display: 'Instrument Serif', Georgia, serif;
   --font-serif: 'Newsreader', Georgia, serif;
-  --font-ui: 'Geist', system-ui, -apple-system, sans-serif;
-  --font-mono: 'Geist Mono', ui-monospace, Consolas, monospace;
+  --font-ui: 'Geist', 'Segoe UI', system-ui, sans-serif;
+  --font-mono: ui-monospace, 'Cascadia Mono', Consolas, monospace;
 
   /* Typography Font Sizes (E6 Standard Scale) */
-  --fs-label: 0.6875rem;                       /* Küçük etiket: Geist Mono */
-  --fs-xs: 0.75rem;
-  --fs-sm: 0.8125rem;
-  --fs-base: 0.9375rem;                        /* Gövde: Geist 0.9375rem */
-  --fs-book-title: 1.0625rem;                  /* Kitap adı & Okuma metni: Newsreader */
-  --fs-h3: 1.35rem;                            /* H3 Bölüm başlığı: Newsreader 500 */
-  --fs-h2: 2rem;                               /* H2 Modal başlığı: Instrument Serif 400 */
-  --fs-h1: clamp(2.4rem, 5vw, 3.6rem);         /* H1 Header: Instrument Serif 400 */
-  --fs-display: clamp(3.25rem, 9vw, 7rem);     /* Display: Hero Instrument Serif 400 */
+  --fs-label: 0.8125rem;
+  --fs-xs: 0.875rem;
+  --fs-sm: 0.9375rem;
+  --fs-base: 1rem;
+  --fs-book-title: 1.0625rem;
+  --fs-h3: 1.35rem;
+  --fs-h2: 1.75rem;
+  --fs-h1: clamp(2.4rem, 5vw, 3.6rem);
+  --fs-display: clamp(3.25rem, 9vw, 7rem);
 
   --lh-tight: 0.95;
   --lh-heading: 1.15;
@@ -56,10 +45,10 @@
   --space-2xl: var(--sp-7);
 
   /* Radius Scale */
-  --r-xs: 3px;
+  --r-xs: 4px;
   --r-sm: 6px;
-  --r-md: 10px;
-  --r-lg: 16px;
+  --r-md: 8px;
+  --r-lg: 10px;
   --r-full: 9999px;
 
   --radius-xs: var(--r-xs);
@@ -67,7 +56,7 @@
   --radius: var(--r-md);
   --radius-md: var(--r-md);
   --radius-lg: var(--r-lg);
-  --radius-xl: 20px;
+  --radius-xl: 12px;
   --radius-full: var(--r-full);
 
   /* ═══════════════ UNIFIED MOTION SYSTEM (Editorial & Spatial Continuity) ═══════════════ */
@@ -94,7 +83,7 @@
   --font-sans: var(--font-ui);
   --fs-lg: 1.125rem;
   --fs-2xl: 1.5rem;
-  --accent-light: rgba(94, 82, 63, 0.12);
+  --accent-light: rgba(var(--accent-rgb), 0.1);
   --bg-hover: var(--paper-dark);
   --text: var(--ink);
   --ink-muted: var(--muted);
@@ -124,13 +113,13 @@
 
   /* ═══════════════ 2. LIGHT MODE SEMANTIC COLORS ═══════════════ */
   /* Surfaces */
-  --paper: #f4f1eb;          /* Ana arka plan (Sıcak krem / kâğıt) */
-  --surface: #ffffff;        /* Yükseltilmiş kart, modal, panel yüzeyi */
-  --surface-hover: #faf8f5;  /* Yüzey hover */
-  --surface-elevated: rgba(255, 255, 255, 0.92);
-  --surface-floating: rgba(255, 255, 255, 0.86);
-  --paper-dark: #ebe7de;     /* Gömülü zemin, tab bar arkası, tag'ler */
-  --sepia-pale: #e5dfd2;     /* Kapak placeholder zemini */
+  --paper: #f4f0e7;
+  --surface: #fffdf8;
+  --surface-hover: #faf6ed;
+  --surface-elevated: #fffdf8;
+  --surface-floating: #fffdf8;
+  --paper-dark: #ebe5d8;
+  --sepia-pale: #e5dccb;
   --card-bg: var(--surface);
   --modal-bg: var(--surface);
 
@@ -140,49 +129,49 @@
   --color-surface-sunken: var(--paper-dark);
 
   /* Typography & Contrast (WCAG Compliance) */
-  --ink: #1f1e1b;            /* Derin antrasit ana metin (Kontrast: 14.8:1, WCAG AAA) */
-  --muted: #6b675d;          /* İkincil yardımcı metin (Kontrast: 5.0:1, WCAG AA) */
-  --muted-light: #8a8579;    /* Yalnızca dekoratif çizgiler ve devre dışı öğeler (Kontrast: 3.3:1) */
-  --sepia: #6b675d;
-  --sepia-light: #b9b3a6;
+  --ink: #231e17;
+  --muted: #675e4f;
+  --muted-light: #8f8573;
+  --sepia: #675e4f;
+  --sepia-light: #b9ae9a;
 
   --color-text-main: var(--ink);
   --color-text-secondary: var(--muted);
   --color-text-muted: var(--muted);
-  --color-text-inverse: #ffffff;
+  --color-text-inverse: #fffdf8;
 
   /* Lines & Borders */
-  --line: #ddd8cf;           /* Birincil ince ayraç */
-  --line-strong: #c4bdb0;    /* İnput, çerçeve ve aktif kenarlıklar */
-  --line-subtle: #eae5dc;    /* Çok yumuşak ayırıcılar */
-  --border-subtle: rgba(31, 30, 27, 0.08);
-  --border-focus: rgba(94, 82, 63, 0.45);
+  --line: #dcd4c4;
+  --line-strong: #bdb19b;
+  --line-subtle: #e9e2d5;
+  --border-subtle: rgba(58, 42, 20, 0.13);
+  --border-focus: rgba(111, 77, 42, 0.45);
 
   --color-border-subtle: var(--line);
   --color-border-medium: var(--line-strong);
-  --color-border-strong: #8a8579;
+  --color-border-strong: #8a7f6b;
 
-  /* Accent (Library Lamp & Warm Earth) */
-  --accent: #5e523f;         /* Metin ve ikon vurgusu */
-  --accent-soft: #786952;    /* Dolgulu butonlar, hover'lar */
-  --accent-glow: rgba(94, 82, 63, 0.12);
-  --accent-rgb: 94, 82, 63;
-  --on-accent: #ffffff;
+  /* Accent */
+  --accent: #6f4d2a;
+  --accent-soft: #8d6c45;
+  --accent-glow: rgba(111, 77, 42, 0.12);
+  --accent-rgb: 111, 77, 42;
+  --on-accent: #fffaf0;
 
   --color-primary: var(--accent);
-  --color-primary-hover: #4a4031;
+  --color-primary-hover: #573b1e;
   --color-primary-soft: var(--accent-soft);
   --color-primary-subtle: var(--accent-glow);
 
   /* Status Colors */
-  --ok: #2e5f38;
-  --ok-bg: #eaf3ec;
-  --warn: #8c6314;
-  --warn-bg: #fdf5e2;
-  --danger: #9c2e25;
-  --danger-bg: #fbeceb;
-  --info: #2d587b;
-  --info-bg: #eaf1f8;
+  --ok: #3b6535;
+  --ok-bg: #e7eedb;
+  --warn: #835a10;
+  --warn-bg: #f8ecd0;
+  --danger: #9f3426;
+  --danger-bg: #f7e5dd;
+  --info: #3a5a72;
+  --info-bg: #e6ebea;
 
   --status-active-bg: var(--accent-glow);
   --status-active-text: var(--accent);
@@ -206,11 +195,21 @@
   --terminal-line: rgba(240, 236, 227, 0.12);
 
   /* Shadows (Natural Diffusion) */
-  --shadow-color: rgba(31, 30, 27, 0.08);
-  --shadow-sm: 0 1px 3px rgba(31, 30, 27, 0.05), 0 1px 2px rgba(31, 30, 27, 0.03);
-  --shadow-md: 0 4px 14px -2px rgba(31, 30, 27, 0.08), 0 2px 6px -1px rgba(31, 30, 27, 0.04);
-  --shadow-lg: 0 18px 40px -10px rgba(31, 30, 27, 0.16), 0 4px 12px -2px rgba(31, 30, 27, 0.05);
-  --shadow-xl: 0 24px 50px -12px rgba(31, 30, 27, 0.22), 0 8px 16px -4px rgba(31, 30, 27, 0.08);
+  --shadow-color: rgba(58, 42, 20, 0.1);
+  --shadow-sm: 0 1px 2px rgba(58, 42, 20, 0.08), 0 1px 1px rgba(58, 42, 20, 0.05);
+  --shadow-md: 0 6px 16px -6px rgba(58, 42, 20, 0.2), 0 2px 5px -2px rgba(58, 42, 20, 0.1);
+  --shadow-lg: 0 24px 48px -16px rgba(58, 42, 20, 0.3), 0 6px 14px -6px rgba(58, 42, 20, 0.13);
+  --shadow-xl: 0 40px 80px -24px rgba(48, 34, 14, 0.42), 0 12px 24px -12px rgba(48, 34, 14, 0.18);
+
+  /* Ana düğme, gömülü alanlar */
+  --btn: #2b241a;
+  --btn-hover: #4a3d2b;
+  --on-btn: #faf5ea;
+  --side: #ece6d9;
+  --tile: #e2d9c7;
+  --raised: #fffdf8;
+  --accent-wash: #eadfca;
+  --heart: #a8352b;
 
   --shadow: var(--shadow-sm);
   --shadow-subtle: var(--shadow-sm);
@@ -221,17 +220,16 @@
   --elev-2: var(--shadow-lg);
 }
 
-/* ═══════════════ 3. DARK MODE (OBSIDIAN & WARM CHARCOAL) ═══════════════ */
-[data-theme="dark"],
-body.dark-mode {
+/* ═══════════════ 3. DARK MODE ═══════════════ */
+[data-theme="dark"] {
   /* Surfaces */
-  --paper: #161513;          /* Derin obsidian kömür */
-  --surface: #201e1b;        /* Yükseltilmiş kart ve modal yüzeyi */
-  --surface-hover: #292723;
-  --surface-elevated: rgba(32, 30, 27, 0.94);
-  --surface-floating: rgba(34, 31, 28, 0.88);
-  --paper-dark: #272522;
-  --sepia-pale: #292723;
+  --paper: #181512;
+  --surface: #221e19;
+  --surface-hover: #2e2821;
+  --surface-elevated: #2a251f;
+  --surface-floating: #2a251f;
+  --paper-dark: #221e19;
+  --sepia-pale: #2e2821;
   --card-bg: var(--surface);
   --modal-bg: var(--surface);
 
@@ -241,49 +239,49 @@ body.dark-mode {
   --color-surface-sunken: var(--paper-dark);
 
   /* Typography & Contrast (WCAG Compliance) */
-  --ink: #f0ece3;            /* Yüksek kontrastlı temiz krem metin (Kontrast: 15.5:1, WCAG AAA) */
-  --muted: #a39e93;          /* Yardımcı metin (Kontrast: 6.8:1, WCAG AA) */
-  --muted-light: #736e64;    /* Yalnızca dekoratif çizgiler ve devre dışı öğeler (Kontrast: 3.6:1) */
-  --sepia: #a39e93;
-  --sepia-light: #59554e;
+  --ink: #efe8da;
+  --muted: #aea491;
+  --muted-light: #807665;
+  --sepia: #aea491;
+  --sepia-light: #5d5548;
 
   --color-text-main: var(--ink);
   --color-text-secondary: var(--muted);
   --color-text-muted: var(--muted);
-  --color-text-inverse: #161513;
+  --color-text-inverse: #181512;
 
   /* Lines & Borders */
-  --line: rgba(240, 236, 227, 0.11);
-  --line-strong: rgba(240, 236, 227, 0.22);
-  --line-subtle: rgba(240, 236, 227, 0.06);
-  --border-subtle: rgba(240, 236, 227, 0.08);
-  --border-focus: rgba(196, 181, 155, 0.45);
+  --line: #373027;
+  --line-strong: #5a5042;
+  --line-subtle: #2a251f;
+  --border-subtle: rgba(240, 228, 204, 0.13);
+  --border-focus: rgba(211, 180, 131, 0.5);
 
   --color-border-subtle: var(--line);
   --color-border-medium: var(--line-strong);
-  --color-border-strong: rgba(240, 236, 227, 0.35);
+  --color-border-strong: rgba(240, 228, 204, 0.36);
 
   /* Accent */
-  --accent: #c4b59b;
-  --accent-soft: #b0a187;
-  --accent-glow: rgba(196, 181, 155, 0.16);
-  --accent-rgb: 196, 181, 155;
-  --on-accent: #161513;
+  --accent: #d5b685;
+  --accent-soft: #b5935f;
+  --accent-glow: rgba(213, 182, 133, 0.15);
+  --accent-rgb: 213, 182, 133;
+  --on-accent: #231a0d;
 
   --color-primary: var(--accent);
-  --color-primary-hover: #d5c8b0;
+  --color-primary-hover: #e6cda3;
   --color-primary-soft: var(--accent-soft);
   --color-primary-subtle: var(--accent-glow);
 
   /* Status Colors */
-  --ok: #88c495;
-  --ok-bg: #1c2b20;
-  --warn: #e4b85c;
-  --warn-bg: #302613;
-  --danger: #ea7f76;
-  --danger-bg: #351b19;
-  --info: #78aed9;
-  --info-bg: #192633;
+  --ok: #9dc38a;
+  --ok-bg: #222b1b;
+  --warn: #e6bd68;
+  --warn-bg: #302612;
+  --danger: #ec8f7d;
+  --danger-bg: #371f19;
+  --info: #a3bccb;
+  --info-bg: #1f282c;
 
   --status-active-bg: var(--accent-glow);
   --status-active-text: var(--accent);
@@ -303,10 +301,19 @@ body.dark-mode {
 
   /* Shadows */
   --shadow-color: rgba(0, 0, 0, 0.5);
-  --shadow-sm: 0 1px 3px rgba(0, 0, 0, 0.4);
-  --shadow-md: 0 6px 18px -3px rgba(0, 0, 0, 0.65);
-  --shadow-lg: 0 20px 48px -10px rgba(0, 0, 0, 0.85);
-  --shadow-xl: 0 28px 60px -12px rgba(0, 0, 0, 0.92);
+  --shadow-sm: 0 1px 2px rgba(0, 0, 0, 0.4);
+  --shadow-md: 0 8px 20px -6px rgba(0, 0, 0, 0.6);
+  --shadow-lg: 0 24px 52px -14px rgba(0, 0, 0, 0.75);
+  --shadow-xl: 0 40px 84px -20px rgba(0, 0, 0, 0.85);
+
+  --btn: #eee4d2;
+  --btn-hover: #fffaf0;
+  --on-btn: #1f1912;
+  --side: #211d18;
+  --tile: #2e2821;
+  --raised: #373028;
+  --accent-wash: #3b3121;
+  --heart: #e8705d;
 
   --shadow: var(--shadow-sm);
   --shadow-subtle: var(--shadow-sm);
@@ -315,7 +322,7 @@ body.dark-mode {
   --shadow-modal: var(--shadow-xl);
   --elev-1: var(--shadow-sm);
   --elev-2: var(--shadow-lg);
-  --accent-light: rgba(196, 181, 155, 0.14);
+  --accent-light: rgba(213, 182, 133, 0.14);
   --ink-muted: var(--muted);
 }
 }
