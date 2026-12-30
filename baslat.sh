@@ -20,11 +20,11 @@ echo "                    DİJİTAL KÜTÜPHANE"
 echo "================================================================"
 echo ""
 
-# 1. Python 3.10+ Kontrolü
+# 1. Python 3.14+ Kontrolü
 PYTHON_BIN=""
 for candidate in python3 python; do
     if command -v "$candidate" >/dev/null 2>&1; then
-        if "$candidate" -c "import sys; sys.exit(0 if sys.version_info >= (3, 10) else 1)" 2>/dev/null; then
+        if "$candidate" -c "import sys; sys.exit(0 if sys.version_info >= (3, 14) else 1)" 2>/dev/null; then
             PYTHON_BIN="$candidate"
             break
         fi
@@ -32,10 +32,11 @@ for candidate in python3 python; do
 done
 
 if [ -z "$PYTHON_BIN" ]; then
-    echo "[HATA] Python 3.10 veya üzeri sisteminizde bulunamadı!"
+    echo "[HATA] Python 3.14 veya üzeri sisteminizde bulunamadı!"
     echo "  • macOS (Homebrew):  brew install python"
     echo "  • Ubuntu / Debian:   sudo apt update && sudo apt install -y python3 python3-venv python3-pip"
     echo "  • Fedora / RHEL:     sudo dnf install -y python3 python3-pip"
+    echo "  • Paket deponuz eski sürüm veriyorsa Docker kurulumunu kullanabilirsiniz (README, Seçenek 2)"
     echo "  • Resmi İndirme:     https://www.python.org/downloads/"
     exit 1
 fi

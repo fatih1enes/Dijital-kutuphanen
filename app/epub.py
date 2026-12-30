@@ -142,7 +142,7 @@ def _locate_opf_path(z: zipfile.ZipFile) -> str:
                 ".//{urn:oasis:names:tc:opendocument:xmlns:container}rootfile"
             )
             if rootfile is not None and rootfile.attrib.get("full-path"):
-                return rootfile.attrib["full-path"]
+                return str(rootfile.attrib["full-path"])
     except Exception as e:
         log_event("epub", "DEBUG", f"container.xml ayrıştırılamadı: {e}")
 
@@ -288,7 +288,8 @@ def _find_cover_href_in_opf(root_opf: Any) -> str | None:
 
     for item in root_opf.findall(".//{http://www.idpf.org/2007/opf}item"):
         if item.attrib.get("id") == cover_id:
-            return item.attrib.get("href")
+            href: str | None = item.attrib.get("href")
+            return href
 
     return None
 
@@ -324,7 +325,7 @@ def _find_cover_in_opf(z: zipfile.ZipFile) -> bytes | None:
 
 def _find_cover_in_candidates(z: zipfile.ZipFile) -> bytes | None:
     """Search for image entries matching cover keywords."""
-    candidates = []
+    candidates: list[str] = []
     for name in z.namelist():
         lower = name.lower()
         if lower.endswith((".jpg", ".jpeg", ".png", ".webp")):

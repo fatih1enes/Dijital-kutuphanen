@@ -33,13 +33,13 @@ echo " ║     Dijital Kütüphane — macOS & Linux Tam Kurulum        ║"
 echo " ╚══════════════════════════════════════════════════════════╝"
 echo ""
 
-# ADIM 1: Python 3.10+ Kontrolü
-print_step "ADIM 1/6 — Python 3.10+ Kontrolü"
+# ADIM 1: Python 3.14+ Kontrolü
+print_step "ADIM 1/6 — Python 3.14+ Kontrolü"
 
 PYTHON_CMD=""
 for cmd in python3 python; do
     if command -v "$cmd" > /dev/null 2>&1; then
-        if "$cmd" -c "import sys; sys.exit(0 if sys.version_info >= (3, 10) else 1)" 2>/dev/null; then
+        if "$cmd" -c "import sys; sys.exit(0 if sys.version_info >= (3, 14) else 1)" 2>/dev/null; then
             PYTHON_CMD="$cmd"
             print_ok "Python bulundu: $($cmd --version)"
             break
@@ -48,7 +48,7 @@ for cmd in python3 python; do
 done
 
 if [ -z "$PYTHON_CMD" ]; then
-    print_fail "Python 3.10 veya üzeri bulunamadı!"
+    print_fail "Python 3.14 veya üzeri bulunamadı!"
     echo "  • macOS:           brew install python"
     echo "  • Ubuntu/Debian:   sudo apt update && sudo apt install -y python3 python3-venv python3-pip"
     echo "  • Fedora/RHEL:     sudo dnf install -y python3 python3-pip"

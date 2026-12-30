@@ -7,7 +7,7 @@ name = "dijital-kutuphane"
 version = "1.0.0"
 description = "Local-first, AI-powered personal digital library and research workspace built with FastAPI and SQLite FTS5"
 readme = "README.md"
-requires-python = ">=3.10"
+requires-python = ">=3.14"
 license = {text = "MIT"}
 authors = [
     {name = "Fatih"}
@@ -34,10 +34,7 @@ classifiers = [
     "License :: OSI Approved :: MIT License",
     "Operating System :: OS Independent",
     "Programming Language :: Python :: 3",
-    "Programming Language :: Python :: 3.10",
-    "Programming Language :: Python :: 3.11",
-    "Programming Language :: Python :: 3.12",
-    "Programming Language :: Python :: 3.13",
+    "Programming Language :: Python :: 3.14",
     "Framework :: FastAPI",
     "Topic :: Education",
     "Topic :: Office/Business",
@@ -49,7 +46,7 @@ dependencies = [
     "uvicorn[standard]>=0.30.0,<1.0.0",
     "pdfplumber>=0.11.0,<1.0.0",
     "pdf2image>=1.17.0,<2.0.0",
-    "pillow>=12.3.0,<13.0.0",
+    "pillow>=13.0.0,<14.0.0",
     "pytesseract>=0.3.10,<0.4.0",
     "google-genai>=2.0.0,<3.0.0",
     "openai>=1.0.0,<4.0.0",
@@ -101,7 +98,7 @@ Issues = "https://github.com/fatih1enes/Dijital-kutuphanen/issues"
 
 [tool.black]
 line-length = 100
-target-version = ['py310', 'py311', 'py312', 'py313']
+target-version = ['py313']
 include = '\.pyi?$'
 extend-exclude = '''
 /(
@@ -119,7 +116,8 @@ extend-exclude = '''
 
 [tool.ruff]
 line-length = 100
-target-version = "py310"
+# Kept one version back: environments created earlier with 3.13 must keep starting
+target-version = "py313"
 
 [tool.ruff.lint]
 select = [
@@ -140,7 +138,7 @@ ignore = [
 "__init__.py" = ["F401"]
 
 [tool.mypy]
-python_version = "3.10"
+python_version = "3.14"
 warn_return_any = true
 warn_unused_configs = true
 disallow_untyped_defs = false

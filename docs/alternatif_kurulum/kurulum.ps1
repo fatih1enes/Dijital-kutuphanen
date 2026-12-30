@@ -23,9 +23,9 @@ Write-Host " ╚═════════════════════�
 Write-Host ""
 
 # ──────────────────────────────────────────────────────────────
-# ADIM 1: Python 3.10+ Kontrolü (Windows Store sahte kısayolunu eler)
+# ADIM 1: Python 3.14+ Kontrolü (Windows Store sahte kısayolunu eler)
 # ──────────────────────────────────────────────────────────────
-Write-Step "ADIM 1/7 — Python 3.10+ Kontrolü"
+Write-Step "ADIM 1/7 — Python 3.14+ Kontrolü"
 
 $pythonCmd = $null
 $pythonArgs = @()
@@ -35,7 +35,7 @@ foreach ($candidate in @(
     @{ Cmd = "py";     Args = @("-3") }
 )) {
     try {
-        & $candidate.Cmd @($candidate.Args + @("-c", "import sys; sys.exit(0 if sys.version_info >= (3, 10) else 1)")) 2>$null
+        & $candidate.Cmd @($candidate.Args + @("-c", "import sys; sys.exit(0 if sys.version_info >= (3, 14) else 1)")) 2>$null
         if ($LASTEXITCODE -eq 0) {
             $ver = & $candidate.Cmd @($candidate.Args + @("--version")) 2>&1
             $pythonCmd = $candidate.Cmd
@@ -47,13 +47,13 @@ foreach ($candidate in @(
 }
 
 if (-not $pythonCmd) {
-    Write-Warn "Python 3.10+ bulunamadı. winget ile Python 3.12 kuruluyor..."
+    Write-Warn "Python 3.14+ bulunamadı. winget ile Python 3.14 kuruluyor..."
     try {
-        winget install --id Python.Python.3.12 --source winget --accept-package-agreements --accept-source-agreements
+        winget install --id Python.Python.3.14 --source winget --accept-package-agreements --accept-source-agreements
         $env:Path = [System.Environment]::GetEnvironmentVariable("Path", "Machine") + ";" + [System.Environment]::GetEnvironmentVariable("Path", "User")
         $pythonCmd = "python"
         $pythonArgs = @()
-        & $pythonCmd -c "import sys; sys.exit(0 if sys.version_info >= (3, 10) else 1)" 2>$null
+        & $pythonCmd -c "import sys; sys.exit(0 if sys.version_info >= (3, 14) else 1)" 2>$null
         if ($LASTEXITCODE -ne 0) {
             $pythonCmd = "py"
             $pythonArgs = @("-3")
@@ -61,7 +61,7 @@ if (-not $pythonCmd) {
         Write-OK "Python kurulumu tamamlandı."
     } catch {
         Write-Fail "Python otomatik kurulamadı!"
-        Write-Fail "Lütfen https://www.python.org/downloads/ adresinden Python 3.10+ ('Add python.exe to PATH' işaretli) kurun."
+        Write-Fail "Lütfen https://www.python.org/downloads/ adresinden Python 3.14+ ('Add python.exe to PATH' işaretli) kurun."
         Write-Host ""
         Read-Host "Çıkmak için Enter'a basın"
         exit 1

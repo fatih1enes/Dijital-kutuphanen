@@ -203,7 +203,7 @@ async def _shutdown_lifespan_resources(app: FastAPI, worker_task: asyncio.Task) 
 
 
 @asynccontextmanager
-async def lifespan(app: FastAPI) -> AsyncGenerator[None, None]:
+async def lifespan(app: FastAPI) -> AsyncGenerator[None]:
     """Application lifespan manager."""
     worker_task = await _init_lifespan_resources(app)
     try:

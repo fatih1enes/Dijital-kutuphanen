@@ -15,13 +15,13 @@ if exist "C:\Program Files\Tesseract-OCR\tesseract.exe" set "PATH=C:\Program Fil
 if exist "C:\Program Files (x86)\Tesseract-OCR\tesseract.exe" set "PATH=C:\Program Files (x86)\Tesseract-OCR;%PATH%"
 if exist "%LOCALAPPDATA%\Programs\Tesseract-OCR\tesseract.exe" set "PATH=%LOCALAPPDATA%\Programs\Tesseract-OCR;%PATH%"
 
-:: 2. Python 3.10+ Komutu ve Surum Kontrolu (Windows Store sahte kisayolunu da eler)
+:: 2. Python 3.14+ Komutu ve Surum Kontrolu (Windows Store sahte kisayolunu da eler)
 set "PYTHON_CMD="
-python -c "import sys; sys.exit(0 if sys.version_info >= (3, 10) else 1)" >nul 2>&1
+python -c "import sys; sys.exit(0 if sys.version_info >= (3, 14) else 1)" >nul 2>&1
 if not errorlevel 1 (
     set "PYTHON_CMD=python"
 ) else (
-    py -3 -c "import sys; sys.exit(0 if sys.version_info >= (3, 10) else 1)" >nul 2>&1
+    py -3 -c "import sys; sys.exit(0 if sys.version_info >= (3, 14) else 1)" >nul 2>&1
     if not errorlevel 1 (
         set "PYTHON_CMD=py -3"
     ) else (
@@ -92,9 +92,9 @@ goto END
 :NOPYTHON
 echo.
 echo ================================================================
-echo [HATA] Python 3.10 veya uzeri sisteminizde bulunamadi!
+echo [HATA] Python 3.14 veya uzeri sisteminizde bulunamadi!
 echo ================================================================
-echo Dijital Kutuphane'yi calistirmak icin Python 3.10+ (3.11 / 3.12 / 3.13)
+echo Dijital Kutuphane'yi calistirmak icin Python 3.14+
 echo surumunun bilgisayarinizda kurulu olmasi gerekmektedir.
 echo.
 echo Cozum Adimlari:

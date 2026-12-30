@@ -619,7 +619,7 @@ async def _ensure_tables(conn: aiosqlite.Connection) -> None:
 
 
 @asynccontextmanager
-async def get_db_context() -> AsyncGenerator[DatabaseManager, None]:
+async def get_db_context() -> AsyncGenerator[DatabaseManager]:
     """Context manager to yield a DatabaseManager instance with connection-level PRAGMAs configured."""
     global _tables_initialized
     os.makedirs(os.path.dirname(DB_PATH), exist_ok=True)

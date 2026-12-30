@@ -7,6 +7,7 @@ import tempfile
 import time
 import zipfile
 from datetime import datetime
+from typing import Any
 
 from fastapi import APIRouter, HTTPException, Request, Response
 from starlette.background import BackgroundTask
@@ -37,7 +38,7 @@ def _get_local_ip() -> str:
         s = socket.socket(socket.AF_INET, socket.SOCK_DGRAM)
         probe_ip = os.environ.get("ROUTING_PROBE_IP", "10.255.255.255")  # NOSONAR
         s.connect((probe_ip, 1))
-        ip = s.getsockname()[0]
+        ip = str(s.getsockname()[0])
         s.close()
         return ip
     except Exception:
@@ -156,7 +157,7 @@ async def api_get_settings(request: Request) -> dict:
     _ensure_authorized(request)
 
     load_cfg, _ = _get_cfg_handlers()
-    cfg = load_cfg()
+    cfg: dict[str, Any] = load_cfg()
 
     # Check if keys are present in environment or config for UI feedback
     cfg["has_gemini_key"] = bool(os.environ.get("GEMINI_API_KEY") or cfg.get(CONF_AI_API_KEY))

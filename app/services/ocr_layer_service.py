@@ -36,7 +36,7 @@ def _render_single_pdf_page_pil(file_path: str, page_num: int) -> Image.Image | 
                 page = doc[page_num - 1]
                 bitmap = page.render(scale=2.5)
                 try:
-                    pil_img = bitmap.to_pil()
+                    pil_img: Image.Image = bitmap.to_pil()
                 finally:
                     bitmap.close()
                     page.close()

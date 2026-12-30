@@ -6,7 +6,7 @@ import logging
 import uuid
 from collections.abc import Callable
 from concurrent.futures import ThreadPoolExecutor
-from datetime import datetime, timedelta, timezone
+from datetime import UTC, datetime, timedelta
 from typing import Any
 
 from app.database import get_db_context
@@ -51,7 +51,7 @@ class DurableTaskQueue:
         """Enqueue a new persistent job into SQLite durable_jobs."""
         tid = task_id or str(uuid.uuid4())
         payload_json = json.dumps(payload, ensure_ascii=False)
-        scheduled_at = datetime.now(timezone.utc) + timedelta(seconds=delay_seconds)
+        scheduled_at = datetime.now(UTC) + timedelta(seconds=delay_seconds)
         sched_str = scheduled_at.strftime("%Y-%m-%d %H:%M:%S")
 
         async with get_db_context() as db:
@@ -89,7 +89,7 @@ class DurableTaskQueue:
 
     async def claim_next_job(self) -> dict | None:
         """Atomically claim the next eligible pending job using UPDATE ... RETURNING."""
-        now_str = datetime.now(timezone.utc).strftime("%Y-%m-%d %H:%M:%S")
+        now_str = datetime.now(UTC).strftime("%Y-%m-%d %H:%M:%S")
         claim_query = """
             UPDATE durable_jobs
             SET status = 'processing',
@@ -195,7 +195,7 @@ class DurableTaskQueue:
     ) -> None:
         """Schedule job retry with exponential backoff delay."""
         delay_sec = min(60, (2**new_retries) * 2)
-        next_run = datetime.now(timezone.utc) + timedelta(seconds=delay_sec)
+        next_run = datetime.now(UTC) + timedelta(seconds=delay_sec)
         next_str = next_run.strftime("%Y-%m-%d %H:%M:%S")
 
         msg = f"Hata sonrası {delay_sec}s içinde tekrar denenecek ({new_retries}/{max_retries})"
@@ -333,7 +333,7 @@ class DurableTaskQueue:
                     try:
                         await asyncio.wait_for(self._wake_event.wait(), timeout=1.5)
                         self._wake_event.clear()
-                    except asyncio.TimeoutError:
+                    except TimeoutError:
                         continue
                     continue
 

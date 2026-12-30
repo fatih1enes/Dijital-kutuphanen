@@ -12,7 +12,7 @@ import logging
 import threading
 import time
 from collections.abc import Callable
-from datetime import datetime, timezone
+from datetime import UTC, datetime
 from typing import Any
 
 from app.tasks import GeminiRateLimiter
@@ -20,7 +20,7 @@ from app.tasks import GeminiRateLimiter
 logger = logging.getLogger(__name__)
 
 # Default model definitions with their respective free-tier boundaries
-DEFAULT_CASCADE_PROFILES = [
+DEFAULT_CASCADE_PROFILES: list[dict[str, Any]] = [
     {
         "model": "gemini-3.8-flash",
         "rpm": 5,
@@ -77,14 +77,14 @@ class CascadeModelProfile:
         self.tier = tier
         self.rate_limiter = GeminiRateLimiter(rpm=rpm, tpm=tpm)
         self.daily_requests: int = 0
-        self.last_day: str = datetime.now(timezone.utc).strftime("%Y-%m-%d")
+        self.last_day: str = datetime.now(UTC).strftime("%Y-%m-%d")
         self.cooldown_until: float = 0.0
         self.is_exhausted_today: bool = False
         self.last_error: str = ""
 
     def _check_and_reset_day(self) -> None:
         """Reset daily counter at midnight UTC."""
-        today = datetime.now(timezone.utc).strftime("%Y-%m-%d")
+        today = datetime.now(UTC).strftime("%Y-%m-%d")
         if today != self.last_day:
             self.daily_requests = 0
             self.last_day = today
@@ -396,7 +396,7 @@ class GeminiCascadeManager:
         call_fn: Callable[[str], Any],
         estimated_tokens: int = 0,
         task_id: str | None = None,
-        log_callback: Callable[[str, str, str, dict], None] | None = None,
+        log_callback: Callable[..., None] | None = None,
     ) -> Any:
         """Execute an AI invocation through the cascade chain."""
         _log = self._create_cascade_logger(log_callback)

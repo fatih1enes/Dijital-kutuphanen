@@ -294,7 +294,7 @@ def _is_matching_host(normalized: str, host: str) -> bool:
 def _is_host_private_or_local(host_name: str) -> bool:
     """Determine if a given hostname is loopback, RFC-reserved local/mDNS LAN, or private IP."""
     lowered = str(host_name or "").strip().lower()
-    if _is_local_host(lowered) or lowered in ("0.0.0.0", "test"):
+    if _is_local_host(lowered) or lowered in ("0.0.0.0", "test"):  # nosec B104
         return True
     if lowered.endswith((".local", ".lan", ".home.arpa", ".localhost")):
         return True

@@ -218,7 +218,7 @@ class KnowledgeGraphService:
         # Fetch node details
         placeholders = ",".join("?" for _ in node_ids)
         node_cursor = await db.conn.execute(
-            f"SELECT id, name, entity_type, description, metadata FROM kg_entities WHERE id IN ({placeholders})",
+            f"SELECT id, name, entity_type, description, metadata FROM kg_entities WHERE id IN ({placeholders})",  # nosec B608
             node_ids,
         )
         nodes: list[dict[str, Any]] = []
@@ -245,7 +245,7 @@ class KnowledgeGraphService:
             SELECT id, source_id, relation_type, target_id, weight, source_evidence
             FROM kg_relations
             WHERE source_id IN ({placeholders}) AND target_id IN ({placeholders})
-            """,
+            """,  # nosec B608
             node_ids + node_ids,
         )
         edges: list[dict[str, Any]] = []

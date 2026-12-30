@@ -1,7 +1,7 @@
 """Document Repository implementing clean, pure database CRUD operations."""
 
 import sqlite3
-from typing import Any
+from typing import Any, cast
 
 import aiosqlite
 
@@ -61,9 +61,9 @@ class DocumentRepository:
                 return ", ".join(map(str, val))
             return str(val)
 
-        def safe_int(val: object) -> int:
+        def safe_int(val: Any) -> int:
             try:
-                return max(0, int(val))  # type: ignore[arg-type]
+                return max(0, int(val))
             except (TypeError, ValueError):
                 return 0
 
@@ -168,7 +168,7 @@ class DocumentRepository:
         hashes = [b["dosya_hash"] for b in books]
         placeholders = ",".join("?" * len(hashes))
         cur = await self.conn.execute(
-            f"SELECT koleksiyon_id, kitap_hash FROM koleksiyon_kitap WHERE kitap_hash IN ({placeholders})",
+            f"SELECT koleksiyon_id, kitap_hash FROM koleksiyon_kitap WHERE kitap_hash IN ({placeholders})",  # nosec B608
             hashes,
         )
         book_col_map: dict[str, list[int]] = {}
@@ -211,7 +211,7 @@ class DocumentRepository:
             cols.extend(["sayfa_sayisi", "dosya_boyutu"])
 
         count_query = "SELECT COUNT(*) FROM kitaplar"
-        select_query = f"SELECT {', '.join(cols)} FROM kitaplar"
+        select_query = f"SELECT {', '.join(cols)} FROM kitaplar"  # nosec B608
 
         filters = []
         params: list[Any] = []
@@ -338,7 +338,7 @@ class DocumentRepository:
 
         where_sql = " AND ".join(clauses)
         query = (
-            "SELECT kitap_adi, yazar, dosya_hash, dosya_adi, kategori, ozet, ekleme_tarihi, has_cover "
+            "SELECT kitap_adi, yazar, dosya_hash, dosya_adi, kategori, ozet, ekleme_tarihi, has_cover "  # nosec B608
             f"FROM kitaplar WHERE {where_sql} ORDER BY sira_numarasi ASC, ekleme_tarihi DESC"
         )
         cur = await self.conn.execute(query, params)
@@ -400,7 +400,7 @@ class DocumentRepository:
         ):
             try:
                 await self.conn.execute(
-                    f"DELETE FROM {extra_table} WHERE dosya_hash = ?", (file_hash,)
+                    f"DELETE FROM {extra_table} WHERE dosya_hash = ?", (file_hash,)  # nosec B608
                 )
             except sqlite3.OperationalError as op_err:
                 import logging
@@ -515,7 +515,7 @@ class DocumentRepository:
         if not updates:
             return
 
-        query = f"UPDATE kitaplar SET {', '.join(updates)} WHERE dosya_hash = ?"
+        query = f"UPDATE kitaplar SET {', '.join(updates)} WHERE dosya_hash = ?"  # nosec B608
         params.append(file_hash)
 
         await self.conn.execute(query, params)
@@ -571,7 +571,7 @@ class DocumentRepository:
             "SELECT dosya_yolu, dosya_adi FROM kitaplar WHERE dosya_hash = ?",
             (file_hash,),
         )
-        return await cursor.fetchone()
+        return cast("tuple[str, str] | None", await cursor.fetchone())
 
     async def get_book_by_hash(self, file_hash: str) -> dict | None:
         """Get complete book metadata record by its file hash."""
@@ -596,7 +596,7 @@ class DocumentRepository:
         )
         row = await cursor.fetchone()
         if row:
-            return row
+            return cast("tuple[str, str, str]", row)
 
         # 2. Match sanitized or ASCII-folded filename variants
         from app.utils import sanitize_filename
@@ -612,14 +612,14 @@ class DocumentRepository:
                 )
                 row = await cursor.fetchone()
                 if row:
-                    return row
+                    return cast("tuple[str, str, str]", row)
 
         # 3. Match against end of dosya_yolu on disk
         cursor = await self.conn.execute(
             "SELECT dosya_hash, dosya_yolu, dosya_adi FROM kitaplar WHERE dosya_yolu LIKE ? OR dosya_yolu LIKE ? OR dosya_yolu LIKE ? LIMIT 1",
             (f"%{clean_fn}", f"%{sanitized}", f"%{ascii_folded}"),
         )
-        return await cursor.fetchone()
+        return cast("tuple[str, str, str] | None", await cursor.fetchone())
 
     async def get_stats(self) -> dict:
         """Get library statistics."""

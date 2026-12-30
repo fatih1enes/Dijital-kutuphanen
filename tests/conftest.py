@@ -342,7 +342,7 @@ def init_test_db():
 
 
 @pytest.fixture
-async def temp_db_conn() -> AsyncGenerator[aiosqlite.Connection, None]:
+async def temp_db_conn() -> AsyncGenerator[aiosqlite.Connection]:
     """Provide a raw connection to the active isolated test database."""
     async with aiosqlite.connect(app_database.DB_PATH) as conn:
         yield conn
@@ -355,7 +355,7 @@ async def temp_db(temp_db_conn) -> DatabaseManager:
 
 
 @pytest.fixture
-async def async_client() -> AsyncGenerator[httpx.AsyncClient, None]:
+async def async_client() -> AsyncGenerator[httpx.AsyncClient]:
     """Provide an AsyncClient connecting to our isolated test app environment."""
     # Wrap in ASGITransport to match modern httpx specifications
     transport = httpx.ASGITransport(app=fastapi_app)

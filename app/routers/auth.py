@@ -163,8 +163,9 @@ async def generate_handoff_token(request: Request) -> dict:
 
     # Resolve correct scheme: detect HTTP vs HTTPS (handles reverse proxies via X-Forwarded-Proto)
     scheme = request.url.scheme or "http"
-    if request.headers.get("x-forwarded-proto"):
-        scheme = request.headers.get("x-forwarded-proto").split(",")[0].strip()
+    forwarded_proto = request.headers.get("x-forwarded-proto")
+    if forwarded_proto:
+        scheme = forwarded_proto.split(",")[0].strip()
 
     port = request.url.port
     if (scheme == "http" and (port == 80 or not port)) or (

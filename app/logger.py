@@ -48,7 +48,7 @@ if not any(
 
 # Thread-safe ring buffer for in-memory log history
 _buffer_lock = threading.Lock()
-LOG_BUFFER = deque(maxlen=MAX_LOGS)
+LOG_BUFFER: deque[dict[str, Any]] = deque(maxlen=MAX_LOGS)
 
 _counter_lock = threading.Lock()
 _log_seq_counter = 0

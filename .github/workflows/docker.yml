@@ -54,7 +54,7 @@ jobs:
             -H "Origin: http://localhost:8000" \
             -d '{"password":"testpass123"}' \
             http://localhost:8000/api/auth/login
-          curl -fsS -b /tmp/cookies.txt http://localhost:8000/api/books | grep -q '"books"'
+          curl -fsS -b /tmp/cookies.txt http://localhost:8000/api/books | grep -q '"items"'
           curl -fsS -b /tmp/cookies.txt http://localhost:8000/ > /dev/null
 
       - name: Cleanup and diagnostics

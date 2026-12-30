@@ -26,7 +26,7 @@ def get_local_lan_ip() -> str:
         with socket.socket(socket.AF_INET, socket.SOCK_DGRAM) as s:
             # Using routing probe does not send packets over wire, just identifies route interface
             s.connect((ROUTING_PROBE_HOST, 1))
-            ip = s.getsockname()[0]
+            ip = str(s.getsockname()[0])
             if ip and not ip.startswith("127."):
                 return ip
     except Exception as e:

@@ -7,7 +7,7 @@ Retrievability R, Stability S, Difficulty D) for active recall of book highlight
 from __future__ import annotations
 
 import math
-from datetime import datetime, timedelta, timezone
+from datetime import UTC, datetime, timedelta
 from typing import Any
 
 # Official FSRS v5 default 19-parameter weight vector
@@ -92,7 +92,7 @@ def _next_recall_stability(
         * hard_penalty
         * easy_bonus
     )
-    return max(0.1, s * (1.0 + inc))
+    return float(max(0.1, s * (1.0 + inc)))
 
 
 def _next_forget_stability(
@@ -107,7 +107,7 @@ def _next_forget_stability(
         * (((max(0.05, s) + 1.0) ** w[13]) - 1.0)
         * math.exp((1.0 - r) * w[14])
     )
-    return max(0.1, min(s, s_f))
+    return float(max(0.1, min(s, s_f)))
 
 
 def _short_term_stability(s: float, rating: int, w: tuple[float, ...] = W_FSRS_V5) -> float:
@@ -125,8 +125,8 @@ def _parse_iso_utc(ts_str: str | None, fallback: datetime) -> datetime:
     try:
         dt = datetime.fromisoformat(str(ts_str).replace("Z", "+00:00"))
         if dt.tzinfo is None:
-            return dt.replace(tzinfo=timezone.utc)
-        return dt.astimezone(timezone.utc)
+            return dt.replace(tzinfo=UTC)
+        return dt.astimezone(UTC)
     except ValueError:
         return fallback
 
@@ -142,7 +142,7 @@ class FSRSScheduler:
     ) -> dict[str, Any]:
         """Compute next FSRS v5 memory state for ``rating`` in {1: Again, 2: Hard, 3: Good, 4: Easy}."""
         g = int(_clamp(rating, 1, 4))
-        now_utc = now.astimezone(timezone.utc) if now else datetime.now(timezone.utc)
+        now_utc = now.astimezone(UTC) if now else datetime.now(UTC)
 
         state = int(card.get("durum") or STATE_NEW)
         cur_s = float(card.get("stability") or 0.0)
@@ -244,7 +244,7 @@ class FSRSScheduler:
         self, card: dict[str, Any], now: datetime | None = None
     ) -> dict[str, str]:
         """Return Turkish interval labels for all 4 FSRS ratings ('1'..'4')."""
-        now_utc = now.astimezone(timezone.utc) if now else datetime.now(timezone.utc)
+        now_utc = now.astimezone(UTC) if now else datetime.now(UTC)
         out: dict[str, str] = {}
         for r in (1, 2, 3, 4):
             sim = self.schedule(card, r, now=now_utc)

@@ -4,7 +4,7 @@ from typing import Any
 from app.database import DatabaseManager, get_db_context
 
 
-async def get_db() -> AsyncGenerator[DatabaseManager, None]:
+async def get_db() -> AsyncGenerator[DatabaseManager]:
     """FastAPI Dependency Injection yielding a DatabaseManager instance per request."""
     async with get_db_context() as db:
         yield db

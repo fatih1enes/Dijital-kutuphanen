@@ -1,6 +1,7 @@
 """Configuration management for Dijital Kütüphane."""
 
 import json
+import ntpath
 import os
 import threading
 import time
@@ -17,7 +18,7 @@ DEFAULT_CASCADE_MODELS = [
     "gemini-3.5-flash-lite",
 ]
 
-CONFIG_DEFAULTS = {
+CONFIG_DEFAULTS: dict[str, Any] = {
     "max_pages": 20,
     "ocr_pages": 20,
     "vision_pages": 20,
@@ -220,7 +221,7 @@ def is_safe_tesseract_executable(cmd_path: str) -> bool:
     cleaned = cmd_path.strip()
     if cleaned.startswith("\\\\") or "\x00" in cleaned:
         return False
-    base = os.path.basename(cleaned).lower()
+    base = ntpath.basename(cleaned).lower()  # understands both / and \ on every system
     return base in ("tesseract", "tesseract.exe")
 
 

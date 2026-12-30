@@ -3,7 +3,7 @@
 from __future__ import annotations
 
 from collections.abc import AsyncIterator
-from datetime import datetime, timedelta, timezone
+from datetime import UTC, datetime, timedelta
 from typing import Any
 
 import httpx
@@ -136,7 +136,7 @@ def test_fsrs_v5_memory_scheduler_invariants() -> None:
     assert retrievability(0.0, 5.0) == pytest.approx(1.0)
     assert retrievability(5.0, 5.0) == pytest.approx(0.90, abs=1e-4)
 
-    now = datetime(2026, 11, 18, 12, 0, tzinfo=timezone.utc)
+    now = datetime(2026, 11, 18, 12, 0, tzinfo=UTC)
     new_card: dict[str, Any] = {"durum": 0, "stability": 0.0, "difficulty": 5.0, "reps": 0, "lapses": 0}
 
     outcomes = [fsrs_scheduler.schedule(new_card, r, now=now) for r in (1, 2, 3, 4)]

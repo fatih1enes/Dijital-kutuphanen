@@ -28,7 +28,7 @@ import shutil
 import time
 import weakref
 from concurrent.futures import ThreadPoolExecutor
-from typing import Any
+from typing import Any, cast
 
 from app import upload_spool
 from app.constants import DEFAULT_GEMINI_MODEL, LIBRARY_ROOT, MAX_CONCURRENT_TASKS
@@ -507,20 +507,20 @@ def extract_and_parse_json(text: str) -> dict:
 
     # 1. Direct parse attempt (safest, retains internal newlines in strings)
     try:
-        return json.loads(candidate)
+        return cast(dict, json.loads(candidate))
     except json.JSONDecodeError as jde:
         logger.debug("Candidate direct parse failed: %s, attempting sanitization", jde)
 
     # 2. Strip trailing commas before closing braces/brackets
     sanitized = re.sub(r",\s*([\}\]])", r"\1", candidate)
     try:
-        return json.loads(sanitized)
+        return cast(dict, json.loads(sanitized))
     except json.JSONDecodeError as jde:
         logger.debug("Sanitized json parse failed: %s, attempting normalization", jde)
 
     # 3. Fallback: normalize raw unescaped control chars if model emitted bad newlines
     normalized = re.sub(r"[\r\n\t]+", " ", sanitized)
-    return json.loads(normalized)
+    return cast(dict, json.loads(normalized))
 
 
 def _is_permanent_ai_error(err_str: str) -> bool:
@@ -560,7 +560,7 @@ def _execute_ai_attempt(
         est_tokens = max(1, int(len(prompt) / 2.0))
         rate_limiter.wait_if_needed(estimated_tokens=est_tokens)
 
-    return ai_service.generate_text(
+    answer: str = ai_service.generate_text(
         prompt,
         provider,
         api_key,
@@ -570,6 +570,7 @@ def _execute_ai_attempt(
         pdf_path=pdf_path,
         task_id=task_id,
     )
+    return answer
 
 
 def _process_ai_result_or_raise(

@@ -3,7 +3,7 @@
 [![CI](https://github.com/fatih1enes/Dijital-kutuphanen/actions/workflows/ci.yml/badge.svg)](https://github.com/fatih1enes/Dijital-kutuphanen/actions/workflows/ci.yml)
 [![Docker](https://github.com/fatih1enes/Dijital-kutuphanen/actions/workflows/docker.yml/badge.svg)](https://github.com/fatih1enes/Dijital-kutuphanen/actions/workflows/docker.yml)
 [![License: MIT](https://img.shields.io/badge/License-MIT-blue.svg)](LICENSE)
-[![Python](https://img.shields.io/badge/Python-3.10%20%7C%203.11%20%7C%203.12%20%7C%203.13-3776AB.svg?logo=python&logoColor=white)](https://www.python.org/)
+[![Python](https://img.shields.io/badge/Python-3.14-3776AB.svg?logo=python&logoColor=white)](https://www.python.org/)
 [![FastAPI](https://img.shields.io/badge/FastAPI-0.115%2B-009688.svg?logo=fastapi&logoColor=white)](https://fastapi.tiangolo.com/)
 [![SQLite WAL + FTS5](https://img.shields.io/badge/SQLite-WAL%20%2B%20FTS5-003B57.svg?logo=sqlite&logoColor=white)](https://www.sqlite.org/)
 
@@ -78,7 +78,7 @@ Aşağıdaki arka uç modülleri REST uç noktaları (`/docs` OpenAPI arayüzü)
 
 | Bileşen | Durum | Açıklama |
 | :--- | :---: | :--- |
-| **Python 3.10 – 3.13** | **Zorunlu** | Windows, macOS (Apple Silicon & Intel) ve Linux desteklenir *(Docker kurulumunda gerekmez)*. |
+| **Python 3.14+** | **Zorunlu** | Windows, macOS (Apple Silicon & Intel) ve Linux desteklenir *(Docker kurulumunda gerekmez)*. |
 | **Tesseract OCR (`tur` + `eng`)** | İsteğe Bağlı | Yalnızca taranmış (metin katmanı olmayan salt resim) PDF'lerde OCR için kullanılır. |
 | **Poppler (`pdftoppm`)** | İsteğe Bağlı | Dahili `pypdfium2` motoruna ek yedek PDF görsel işleyici olarak kullanılır. |
 | **PyWebView + Pystray** | İsteğe Bağlı | Tarayıcı yerine sistem tepsili yerel masaüstü penceresi (`app/desktop.py`) için kullanılır. |
@@ -88,9 +88,9 @@ Aşağıdaki arka uç modülleri REST uç noktaları (`/docs` OpenAPI arayüzü)
 ### Seçenek 1: Tek Tıkla / Tek Komutla Kurulum (Önerilen)
 
 #### Windows (`BASLAT.bat`)
-1. Python 3.10+ kurulu değilse [python.org/downloads](https://www.python.org/downloads/) adresinden kurarken en alttaki **`[X] Add python.exe to PATH`** kutucuğunu işaretleyin.
+1. Python 3.14+ kurulu değilse [python.org/downloads](https://www.python.org/downloads/) adresinden kurarken en alttaki **`[X] Add python.exe to PATH`** kutucuğunu işaretleyin.
 2. Proje klasöründeki **`BASLAT.bat`** dosyasına çift tıklayın.
-   - Python 3.10+ sürümünü doğrular; proje klasöründe `.venv` yoksa OneDrive ve Türkçe karakter sorunlarını önlemek için `%USERPROFILE%\.dijital_kutuphane_venv` altında izole sanal ortamı hazırlar (`.venv` mevcutsa doğrudan onu kullanır), `requirements.txt` paketlerini kurar, kriptografik `.env` dosyasını üretir ve `http://localhost:8000` adresini tarayıcınızda otomatik açar.
+   - Python 3.14+ sürümünü doğrular; proje klasöründe `.venv` yoksa OneDrive ve Türkçe karakter sorunlarını önlemek için `%USERPROFILE%\.dijital_kutuphane_venv` altında izole sanal ortamı hazırlar (`.venv` mevcutsa doğrudan onu kullanır), `requirements.txt` paketlerini kurar, kriptografik `.env` dosyasını üretir ve `http://localhost:8000` adresini tarayıcınızda otomatik açar.
 
 > [!TIP]
 > **Windows'ta Tesseract OCR ve Poppler Dahil Tam Kurulum:**  
@@ -121,7 +121,7 @@ chmod +x baslat.sh
 
 ### Seçenek 2: Docker / Docker Compose (Sunucu ve NAS Kurulumu)
 
-Docker imajı Python 3.12, Poppler ve Tesseract OCR (`tur` + `eng`) bileşenleri hazır kurulu ve `appuser` (`UID:GID 1000:1000`, root olmayan kullanıcı) yetkisiyle gelir.
+Docker imajı Python 3.14, Poppler ve Tesseract OCR (`tur` + `eng`) bileşenleri hazır kurulu ve `appuser` (`UID:GID 1000:1000`, root olmayan kullanıcı) yetkisiyle gelir.
 
 ```bash
 cp .env.example .env
@@ -347,7 +347,7 @@ pip install -e ".[dev]"
 ```
 
 ### Kod Kalitesi ve Test Paketi
-CI iş akışı ([`.github/workflows/ci.yml`](.github/workflows/ci.yml)), her değişiklikte Python 3.10–3.13 matrisinde (Ubuntu ve Windows) `ruff` ve `pytest` kontrollerini çalıştırır:
+CI iş akışı ([`.github/workflows/ci.yml`](.github/workflows/ci.yml)), her değişiklikte Python 3.14 ile (Ubuntu ve Windows) `ruff`, `pytest`, `mypy`, `pip-audit` ve `bandit` kontrollerini çalıştırır:
 
 ```bash
 # Kod kalitesi ve stil denetimi
@@ -388,7 +388,7 @@ The following backend services are exposed as REST endpoints (`/docs`) with test
 
 ### Quick Start
 
-1. **Windows (One-Click)**: Install Python 3.10+ (*with `Add python.exe to PATH` checked*) and double-click **`BASLAT.bat`** *(creates `%USERPROFILE%\.dijital_kutuphane_venv` unless `.venv` exists)*.
+1. **Windows (One-Click)**: Install Python 3.14+ (*with `Add python.exe to PATH` checked*) and double-click **`BASLAT.bat`** *(creates `%USERPROFILE%\.dijital_kutuphane_venv` unless `.venv` exists)*.
 2. **macOS & Linux (One-Command)**:
    ```bash
    chmod +x baslat.sh

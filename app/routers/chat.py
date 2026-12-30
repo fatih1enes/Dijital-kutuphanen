@@ -39,7 +39,7 @@ LOG_CAT_AI_CHAT = "ai_chat"
 PROVIDER_GEMINI = "gemini"
 
 # Chat Context Cache (Library Profile)
-_chat_cache = {"ts": 0, "data": ""}
+_chat_cache: dict[str, Any] = {"ts": 0, "data": ""}
 _chat_cache_lock = asyncio.Lock()
 _CHAT_CACHE_TTL = 300  # 5 minutes for stats is enough
 
@@ -318,7 +318,7 @@ async def _build_catalog_context(db: DatabaseManager) -> str:
         cursor = await db.conn.execute(
             "SELECT kitap_adi, yazar, kategori, ozet, anahtar_kelimeler FROM kitaplar ORDER BY sira_numarasi ASC, id DESC LIMIT 300"
         )
-        books = await cursor.fetchall()
+        books = list(await cursor.fetchall())
         if not books:
             return "Kütüphanede henüz kayıtlı kitap bulunmamaktadır.\n\n"
 
@@ -464,7 +464,7 @@ async def _build_target_book_context(
     user_query: str = "",
 ) -> tuple[dict, str, str | None]:
     """Retrieve metadata, full text, and notes for a specific target book."""
-    book_meta = {"title": "", "author": "", "summary": "", "path": ""}
+    book_meta: dict[str, Any] = {"title": "", "author": "", "summary": "", "path": ""}
     rag_context = ""
     pdf_to_upload = None
 
@@ -554,7 +554,8 @@ async def _get_cached_library_stats(db: DatabaseManager) -> str:
                 )
                 _chat_cache["data"] = "Kütüphane istatistikleri şu an alınamadı."
             _chat_cache["ts"] = now
-        return _chat_cache["data"]
+        stats: str = _chat_cache["data"]
+        return stats
 
 
 async def _execute_chat_llm(
@@ -588,7 +589,7 @@ async def _execute_chat_llm(
                 book_session_manager.get_or_create_session,
                 book_hash=request.target_book_hash,
                 pdf_path=pdf_to_upload,
-                model_name=model_name,
+                model_name=model_name or DEFAULT_GEMINI_MODEL,
                 system_instruction=system_instruction
                 or f"Sen '{k_adi or 'Kitap'}' kitabını derinlemesine bilen uzman bir asistansın.",
                 api_key=api_key,
@@ -684,7 +685,7 @@ async def chat_endpoint(
 
     # 2. Assemble context based on workspace book or library catalog
     pdf_to_upload = None
-    book_meta = {}
+    book_meta: dict[str, Any] = {}
     if not intent:
         if request.target_book_hash:
             book_meta, book_rag, pdf_to_upload = await _build_target_book_context(
@@ -878,7 +879,7 @@ async def chat_stream_endpoint(
                             return
                         try:
                             piece, pump_err = await asyncio.wait_for(token_q.get(), timeout=0.3)
-                        except asyncio.TimeoutError:
+                        except TimeoutError:
                             continue
                         if pump_err is not None:
                             raise pump_err

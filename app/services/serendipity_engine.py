@@ -27,7 +27,7 @@ class SerendipityEngine:
         hashes = list({p["dosya_hash"] for p in raw_passages})
         placeholders = ",".join("?" for _ in hashes)
         cur = await db.conn.execute(
-            f"SELECT dosya_hash, kitap_adi, yazar, kategori, has_cover FROM kitaplar WHERE dosya_hash IN ({placeholders})",
+            f"SELECT dosya_hash, kitap_adi, yazar, kategori, has_cover FROM kitaplar WHERE dosya_hash IN ({placeholders})",  # nosec B608
             hashes,
         )
         meta_map = {
@@ -81,7 +81,7 @@ class SerendipityEngine:
               AND ({where_sub})
             ORDER BY n.olusturma_tarihi DESC
             LIMIT ?
-        """
+        """  # nosec B608
         params.append(limit)
         cursor = await db.conn.execute(note_sql, params)
         note_rows = await cursor.fetchall()

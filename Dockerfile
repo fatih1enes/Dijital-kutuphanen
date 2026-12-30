@@ -1,4 +1,4 @@
-FROM python:3.12-slim
+FROM python:3.14-slim
 
 LABEL org.opencontainers.image.title="Dijital Kütüphane" \
       org.opencontainers.image.description="Local-first, AI-powered personal digital library and research workspace" \

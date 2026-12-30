@@ -321,7 +321,7 @@ def prepare_cover_image(content: bytes, max_image_pixels: int = 178956970, **kwa
             if probe.width * probe.height > limit:
                 raise ValueError("Image resolution too large")
             probe.verify()
-        img = Image.open(io.BytesIO(content))
+        img: Image.Image = Image.open(io.BytesIO(content))
         if img.width * img.height > limit:
             img.close()
             raise ValueError("Image resolution too large")

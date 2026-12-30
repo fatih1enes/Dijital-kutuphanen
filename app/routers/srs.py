@@ -3,7 +3,7 @@
 from __future__ import annotations
 
 import re
-from datetime import datetime, timedelta, timezone
+from datetime import UTC, datetime, timedelta
 from typing import Any
 
 from fastapi import APIRouter, Depends, HTTPException, Request
@@ -102,7 +102,7 @@ async def record_reading_heartbeat(
     _ensure_authorized(request)
     await _ensure_analytics_and_srs_tables(db)
 
-    today_str = datetime.now(timezone.utc).astimezone().strftime("%Y-%m-%d")
+    today_str = datetime.now(UTC).astimezone().strftime("%Y-%m-%d")
     await db.conn.execute(
         """
         INSERT INTO okuma_oturumlari (
@@ -137,7 +137,7 @@ async def get_reading_analytics(
     _ensure_authorized(request)
     await _ensure_analytics_and_srs_tables(db)
 
-    local_now = datetime.now(timezone.utc).astimezone()
+    local_now = datetime.now(UTC).astimezone()
     today_date = local_now.date()
     start_365 = (today_date - timedelta(days=364)).strftime("%Y-%m-%d")
 
@@ -243,7 +243,7 @@ async def get_reading_analytics(
 async def _sync_annotations_into_srs(db: DatabaseManager) -> int:
     """Import any unlinked highlights/notes from kitap_notlari into srs_kartlari."""
     await _ensure_analytics_and_srs_tables(db)
-    now_iso = datetime.now(timezone.utc).isoformat()
+    now_iso = datetime.now(UTC).isoformat()
 
     cur = await db.conn.execute(
         """
@@ -299,7 +299,7 @@ async def get_due_srs_cards(
     _ensure_authorized(request)
     await _sync_annotations_into_srs(db)
 
-    now_utc = datetime.now(timezone.utc)
+    now_utc = datetime.now(UTC)
     now_iso = now_utc.isoformat()
 
     cur_counts = await db.conn.execute(
@@ -355,7 +355,7 @@ async def create_custom_srs_card(
     """Create a custom FSRS v5 flashcard."""
     _ensure_authorized(request)
     await _ensure_analytics_and_srs_tables(db)
-    now_iso = datetime.now(timezone.utc).isoformat()
+    now_iso = datetime.now(UTC).isoformat()
     cur = await db.conn.execute(
         """
         INSERT INTO srs_kartlari (dosya_hash, not_id, sayfa_no, on_yuz, arka_yuz, baglam, due_at)

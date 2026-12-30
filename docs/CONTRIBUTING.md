@@ -20,7 +20,7 @@ This project adheres to a Code of Conduct. By participating, you are expected to
 
 ### Prerequisites
 
-- Python 3.10 or higher
+- Python 3.14 or higher
 - Git
 - Poppler (optional, backup renderer alongside built-in `pypdfium2`)
 - Tesseract-OCR (optional, for OCR features)
@@ -176,7 +176,7 @@ When reporting a bug, please include:
 - **Actual Behavior**: What actually happened
 - **Environment**:
   - OS: [e.g., Windows 11, Ubuntu 22.04]
-  - Python version: [e.g., 3.11.0]
+  - Python version: [e.g., 3.14.0]
   - Application version: [e.g., 1.0.0]
 - **Logs**: Relevant error logs
 - **Screenshots**: If applicable

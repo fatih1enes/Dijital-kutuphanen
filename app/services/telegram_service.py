@@ -99,7 +99,7 @@ def setup_telethon_optimizations() -> str:
             def fast_part_size(file_size: int) -> int:
                 if file_size and file_size > 5 * 1024 * 1024:
                     return 512
-                return utils._orig_get_appropriated_part_size(file_size)
+                return int(utils._orig_get_appropriated_part_size(file_size))
 
             utils.get_appropriated_part_size = fast_part_size
     except Exception as e:
@@ -440,7 +440,7 @@ class TelegramService:
             log_event(
                 "telegram",
                 "INFO",
-                f"Telegram bağlantısı başarıyla tamamlandı: {user_info['first_name']} ({_mask_phone(user_info['phone'])})",
+                f"Telegram bağlantısı başarıyla tamamlandı: {user_info['first_name']} ({_mask_phone(str(user_info['phone']))})",
             )
             notify_ws("telegram_status", {"authorized": True, "user": user_info})
 

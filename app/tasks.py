@@ -2,10 +2,11 @@
 
 import threading
 import time
+from typing import Any
 
 _tasks_lock = threading.Lock()
-active_tasks = {}
-archived_tasks = {}
+active_tasks: dict[str, dict[str, Any]] = {}
+archived_tasks: dict[str, dict[str, Any]] = {}
 MAX_ACTIVE_TASKS = 200
 MAX_UNFINISHED_TASKS = 5000
 MAX_ARCHIVED_TASKS = 200

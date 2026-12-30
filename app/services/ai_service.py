@@ -87,7 +87,7 @@ class AIService:
             )
             if resp and resp.candidates:
                 try:
-                    t = resp.text.strip()
+                    t: str = resp.text.strip()
                     if t:
                         _safe_log(
                             "ai_raw",
@@ -116,7 +116,7 @@ class AIService:
             return err
 
         try:
-            t = resp.text.strip()
+            t: str = resp.text.strip()
             _safe_log(
                 "ai_raw",
                 "INFO",
@@ -209,12 +209,13 @@ class AIService:
             if cfg_models and isinstance(cfg_models, list):
                 cascade_manager.configure_chain(cfg_models)
             est_tokens = max(1, int(len(prompt) / 3.0))
-            return cascade_manager.execute_with_cascade(
+            answer: str = cascade_manager.execute_with_cascade(
                 call_fn=_execute_single_call,
                 estimated_tokens=est_tokens,
                 task_id=task_id,
                 log_callback=_safe_log,
             )
+            return answer
         finally:
             if uploaded_file and hasattr(uploaded_file, "name"):
                 try:
@@ -263,7 +264,11 @@ class AIService:
         messages.append({"role": "user", "content": prompt})
 
         client = OpenAI(base_url=url, api_key="local", timeout=60.0)
-        response = client.chat.completions.create(model=model_name, messages=messages, timeout=60.0)
+        response = client.chat.completions.create(
+            model=model_name,
+            messages=messages,  # type: ignore[arg-type]
+            timeout=60.0,
+        )
         if not response or not getattr(response, "choices", None):
             return f"Error: {display_name} returned an empty choices list."
         raw_content = getattr(response.choices[0].message, "content", None)
@@ -433,7 +438,7 @@ class AIService:
 
         client = AsyncOpenAI(base_url=url, api_key="local", timeout=60.0)
         try:
-            stream = await client.chat.completions.create(
+            stream: Any = await client.chat.completions.create(
                 model=model_name,
                 messages=messages,  # type: ignore[arg-type]
                 stream=True,

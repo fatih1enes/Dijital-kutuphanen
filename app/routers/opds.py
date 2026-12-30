@@ -8,7 +8,7 @@ import base64
 import html
 import os
 import secrets
-from datetime import datetime, timezone
+from datetime import UTC, datetime
 from urllib.parse import quote, unquote
 
 from fastapi import APIRouter, Depends, HTTPException, Query, Request, Response
@@ -124,7 +124,7 @@ def _ensure_opds_auth(request: Request) -> None:
 def _format_iso(dt_val: str | None = None) -> str:
     """Format timestamp to ISO 8601 string for Atom feed."""
     if not dt_val:
-        return datetime.now(timezone.utc).strftime("%Y-%m-%dT%H:%M:%SZ")
+        return datetime.now(UTC).strftime("%Y-%m-%dT%H:%M:%SZ")
     try:
         # If already ISO-like
         clean = dt_val.replace(" ", "T")
@@ -132,7 +132,7 @@ def _format_iso(dt_val: str | None = None) -> str:
             clean += "Z"
         return clean
     except Exception:
-        return datetime.now(timezone.utc).strftime("%Y-%m-%dT%H:%M:%SZ")
+        return datetime.now(UTC).strftime("%Y-%m-%dT%H:%M:%SZ")
 
 
 def _xml_escape(text: str | None) -> str:
