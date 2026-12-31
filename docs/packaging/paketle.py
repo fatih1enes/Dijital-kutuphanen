@@ -57,6 +57,37 @@ def build_program() -> None:
     (PROGRAM / "DijitalKutuphane.exe.config").write_text(NET_SETTINGS, encoding="utf-8")
 
 
+def check_nothing_is_missing() -> None:
+    """Stop when a part needs a file that a freshly installed Windows does not have.
+
+    This computer may have it, through a developer tool or another program, so trying the program
+    here would not show it.
+    """
+    import pefile
+
+    parts = [p for p in PROGRAM.rglob("*") if p.suffix.lower() in {".dll", ".exe", ".pyd"}]
+    packed = {part.name.lower() for part in parts}
+    windows = Path(os.environ["SystemRoot"], "System32")
+    # Often found in System32, but put there by other programs
+    not_windows = ("concrt", "mfc", "msvcp", "msvcr", "python", "vccorlib", "vcomp", "vcruntime")
+    missing = set()
+    for part in parts:
+        with pefile.PE(str(part), fast_load=True) as image:
+            image.parse_data_directories([1, 13])  # imports, and those loaded on first use
+            needed = [
+                entry.dll.decode().lower()
+                for kind in ("DIRECTORY_ENTRY_IMPORT", "DIRECTORY_ENTRY_DELAY_IMPORT")
+                for entry in getattr(image, kind, [])
+            ]
+        for name in needed:
+            if name in packed or name.startswith(("api-ms-", "ext-ms-")):
+                continue
+            if name.startswith(not_windows) or not (windows / name).exists():
+                missing.add(f"{name} ({part.relative_to(PROGRAM)})")
+    if missing:
+        sys.exit("Temiz bir Windows'ta bulunmayacak dosyalar: " + ", ".join(sorted(missing)))
+
+
 def build_portable_zip() -> None:
     """Pack the program with the mark that keeps its books beside it."""
     from app.constants import PORTABLE_MARK
@@ -134,6 +165,7 @@ def main() -> None:
     for old in (INSTALLER, PORTABLE):
         old.unlink(missing_ok=True)
     build_program()
+    check_nothing_is_missing()
     build_portable_zip()
     made = [PORTABLE]
     if compiler := find_inno_setup():

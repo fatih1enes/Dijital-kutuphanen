@@ -6,6 +6,7 @@ more. Books and settings are never in this folder, see _packaged_app_dir in app/
 """
 
 import os
+import sys
 import tomllib
 
 from PyInstaller.utils.hooks import collect_submodules
@@ -47,9 +48,14 @@ version_info = VSVersionInfo(
     ],
 )
 
+# Python 3.15 from python.org keeps this file, which cryptography needs, in a folder of its own.
+# PyInstaller 6.22.3 does not look there yet (pyinstaller/pyinstaller#9563).
+stable_abi = os.path.join(sys.base_prefix, "abi3t-compat", "python3t.dll")
+
 a = Analysis(  # noqa: F821
     [os.path.join(ROOT_DIR, "app", "desktop.py")],
     pathex=[ROOT_DIR],
+    binaries=[(stable_abi, ".")] if os.path.exists(stable_abi) else [],
     datas=[
         (os.path.join(ROOT_DIR, "templates"), "templates"),
         (os.path.join(ROOT_DIR, "static"), "static"),
