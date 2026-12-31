@@ -6,7 +6,7 @@ Dijital Kütüphane'deki önemli değişiklikler bu dosyada tutulur. Biçim [Kee
 
 Yayınlanan ilk sürüm. PDF, EPUB ve TXT kitaplarınızı kendi bilgisayarınızda toplayan, okutan ve içinde arama yaptıran kişisel kütüphane.
 
-**Gereksinim:** Python 3.14 veya üzeri (ya da Docker). Windows için hazır bir kurulum programı yoktur; Python'u kurduktan sonra `BASLAT.bat` dosyasına çift tıklamanız yeterlidir.
+**Gereksinim:** Windows'ta kurulum dosyası yeterlidir, Python gerekmez. Kaynak koddan çalıştırmak için Python 3.14 veya üzeri (ya da Docker).
 
 ### Neler var
 - **Okuma:** Gündüz, Sepya, E-Ink ve Gece yüzeyleri; iki sayfayı yan yana görme, içindekiler, sayfaların küçük resimleri, yer imleri ve kitap içinde arama. EPUB'da yazı tipi ve satır ayarları, dipnot balonları.
@@ -19,6 +19,7 @@ Yayınlanan ilk sürüm. PDF, EPUB ve TXT kitaplarınızı kendi bilgisayarını
 - **İstatistik:** Son yedi günün okuma süresi, yıl boyunca okunan günler ve yarım kalan kitapların ne kadar süreceği.
 - **Telefon ve e-okuyucu:** QR kodla telefonda kalınan sayfadan devam etme, OPDS kataloğu, çevrimdışı okuma ve uygulama olarak yükleme.
 - **Kitap ekleme:** Toplu yükleme, klasör izleme ve Telegram'dan alma.
+- **Windows programı:** Kurulum dosyası ya da kurulum istemeyen taşınabilir ZIP. Kendi penceresinde açılır; güncellemek ve kaldırmak kitaplara dokunmaz.
 - **Yedek ve dışa aktarma:** Bütün kitaplık tek ZIP'te; notlar Obsidian, Anki ve BibTeX biçiminde.
 
 ### Depoyu daha önce indirenler için
@@ -33,6 +34,8 @@ Yayınlanan ilk sürüm. PDF, EPUB ve TXT kitaplarınızı kendi bilgisayarını
 - Zoom, yazı boyu ve sıralama hatırlanır; kitaplar sürüklenerek dizilebilir ("Kendi sıram").
 
 #### Düzeltilenler
+- `python -m app.desktop` ile açılan pencerede tema, yazı boyu gibi tercihler hatırlanır; dosya, yedek ve not indirmeleri çalışır; telefon da bağlanabilir. Program ikinci kez açılırsa açık olan pencere öne gelir.
+- Başka bir klasöre ya da bilgisayara taşınan kitaplıkta EPUB ve TXT kitapların arama dizini de yenilenir.
 - PDF'te metin seçimi fareyi izler: aşağı çekince sayfanın geri kalanı seçilmez, sütunlar ve alt bilgiler karışmaz. Çift tık kelimeyi, üç tık satırı seçer.
 - Sayfa sonunu aşan seçim iki sayfada da çizilir.
 - Yan çevrilmiş PDF sayfalarında yazı, göründüğü yerden seçilir.
@@ -51,6 +54,7 @@ Yayınlanan ilk sürüm. PDF, EPUB ve TXT kitaplarınızı kendi bilgisayarını
 - PDF metnindeki satır sonu tireleri birleştirilir; bölünmüş kelimeler de aramada bulunur.
 - Geri tuşu uygulamadan çıkarmak yerine açık pencereyi kapatır. Yarım kalan yazı sorulmadan silinmez, silinen not geri alınabilir.
 - Sohbet açıkken okuyucu araç çubuğu kesilmez.
+- Ayarlar geç yüklenirse başlamış sohbetin üstüne boş sohbet ekranı çizilmez.
 - Başka bir web sitesi, adını bu bilgisayara yönlendirerek (DNS rebinding) şifresiz giriş yapamaz.
 - Bağlantı koptuğunda tek bir uyarı çıkar, istatistikler yanlışlıkla sıfır görünmez.
 

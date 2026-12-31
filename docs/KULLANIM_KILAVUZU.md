@@ -22,11 +22,9 @@ Bu kılavuz uygulamayı sıfırdan kurmayı, kitap eklemeyi, okumayı ve isteğe
 
 Dijital Kütüphane PDF, EPUB ve TXT kitaplarınızı kendi bilgisayarınızda toplar. Kitapları tarayıcıda okur, satırların altını çizer, not alır ve sayfaların içinde arama yaparsınız.
 
-- **Veriler sizde kalır:** Kitaplar, kapaklar, notlar ve veritabanı `veriler/` klasöründe durur. Arayüz dışarıdan dosya çekmez.
+- **Veriler sizde kalır:** Kitaplar, kapaklar, notlar ve veritabanı bilgisayarınızdaki `veriler` klasöründe durur. Arayüz dışarıdan dosya çekmez.
 - **Yapay zekâ isteğe bağlıdır:** Anahtar girmeden de kitap ekleyip okuyabilirsiniz. Özet ve soru sorma için Google Gemini ya da bilgisayarınızda çalışan Ollama / LM Studio kullanılır.
 - **İnternete ne gider:** Yalnızca siz kullandığınızda, *sesli okuma* okunan metni **Microsoft**'a, *Gemini* özetlenen sayfaları ve sorularınızı **Google**'a gönderir; *Telegram'dan alma* **Telegram** sunucularına bağlanır.
-
-![Kitaplık ekranı](ekran/kitaplik.webp)
 
 ---
 
@@ -35,13 +33,26 @@ Dijital Kütüphane PDF, EPUB ve TXT kitaplarınızı kendi bilgisayarınızda t
 
 ### Sistem Gereksinimleri
 - **İşletim Sistemi:** Windows 10/11, macOS (Apple Silicon & Intel) veya Linux.
-- **Python:** **3.14 veya üzeri** *(Docker kurulumunda gerekmez)*. Daha eski sürümlerle açılmaz.
+- **Python:** Windows kurulum dosyasında ve Docker'da gerekmez. Kaynak koddan çalıştırmak için **3.14 veya üzeri** gerekir, daha eski sürümlerle açılmaz.
   > **⚠️ ÖNEMLİ (Windows Python Kurulumu):** Python'ı [python.org/downloads](https://www.python.org/downloads/) adresinden kurarken kurulum penceresinin en altındaki **`[X] Add python.exe to PATH`** kutucuğunu **mutlaka işaretleyin**.
 
 ---
 
-### Windows'ta Tek Tıkla Kurulum ve Başlatma (Önerilen)
-Hazır bir kurulum programı (`.exe`) yoktur; uygulama Python ile çalışır. İlk açılış, gereken paketler indirildiği için birkaç dakika sürebilir.
+### Windows'ta Kurulum Dosyasıyla (Önerilen)
+1. [Son sürümün](https://github.com/fatih1enes/Dijital-kutuphanen/releases/latest) altındaki **`DijitalKutuphane-Kurulum.exe`** dosyasını indirip çalıştırın.
+2. Windows "bilgisayarınızı korudu" derse **Ek bilgi > Yine de çalıştır**'a basın. Program ücretli bir sertifikayla imzalı olmadığı için bu uyarı çıkabilir.
+3. Kurulum bitince program kendi penceresinde açılır. Sonraki açılışlarda başlat menüsündeki ya da masaüstündeki **Dijital Kütüphane** simgesini kullanın.
+
+- **Ağ izni:** Windows ilk açılışta ağ izni sorabilir. Telefonunuzdan okuyacaksanız izin verin; vermezseniz program bu bilgisayarda aynen çalışır.
+- **Tarayıcıda açmak:** Saatin yanındaki simgeye sağ tıklayıp **Tarayıcıda aç**'ı seçin. Pencereyi kapatınca program da kapanır; telefondan okurken açık kalmalıdır.
+- **Güncellemek:** Programı kapatın, yeni kurulum dosyasını indirip çalıştırın. Kitaplarınız, notlarınız ve ayarlarınız kalır.
+- **Kitapların yeri:** `%LOCALAPPDATA%\DijitalKutuphane`. Bu adresi Dosya Gezgini'nin adres çubuğuna yazarsanız klasör açılır. Programı kaldırmak bu klasörü silmez.
+- **Kurmadan kullanmak:** **`DijitalKutuphane-Tasinabilir.zip`** dosyasını bir klasöre ya da USB belleğe açıp içindeki `DijitalKutuphane.exe` dosyasını çalıştırın. Kitaplar o klasörde kalır, klasörü olduğu gibi taşıyabilirsiniz.
+
+---
+
+### Windows'ta Kaynak Koddan (`BASLAT.bat`)
+Uygulamayı Python ile çalıştırır. İlk açılış, gereken paketler indirildiği için birkaç dakika sürebilir.
 
 1. [Son sürümün](https://github.com/fatih1enes/Dijital-kutuphanen/releases/latest) altındaki **Source code (zip)** dosyasını indirip istediğiniz bir klasöre çıkartın.
 2. Klasör içindeki **`BASLAT.bat`** dosyasına çift tıklayın.
@@ -156,8 +167,6 @@ Telegram'daki **Kayıtlı Mesajlar**'a ya da belirlediğiniz bir kanala gönderi
 <a id="6-okuma-ve-araştırma-çalışma-alanı-workspace"></a>
 ## 6. Okuma, Dinleme ve Not Alma
 
-![Okuyucu: altı çizilmiş satırlar ve notlar](ekran/okuyucu.webp)
-
 - **Görünüm (Aa):** *Gündüz*, *Sepya*, *E-Ink* ve *Gece* yüzeyleri, sayfa boyu, iki sayfayı yan yana görme. EPUB ve TXT'de yazı tipi, satır aralığı ve satır uzunluğu da buradan ayarlanır.
 - **İçindekiler:** Bölümler, sayfaların küçük resimleri ve yer imleri aynı panelde durur.
 - **Ara:** Kitabın içinde arar ve bulunan yerleri listeler.
@@ -233,6 +242,12 @@ Bilgisayarınızda Python 3.14+ kurulu değildir ya da `PATH`'e eklenmemiştir. 
 Telegram kodu SMS yerine **Telegram uygulamasının içindeki** resmî Telegram sohbetine gönderir.
 
 #### Kitaplığımı başka bir bilgisayara nasıl taşırım, yedeği nasıl geri yüklerim?
-Proje klasörünü `veriler/` ile birlikte yeni bilgisayara kopyalayıp `BASLAT.bat` ya da `./baslat.sh` çalıştırabilirsiniz.
+Uygulama kapalıyken `veriler` klasörünü ve `config.json` dosyasını kopyalayın:
+
+- **Kurulum dosyasıyla kurduysanız** ikisi de `%LOCALAPPDATA%\DijitalKutuphane` klasöründedir.
+- **Taşınabilir sürümde** `DijitalKutuphane.exe` dosyasının yanındadır; klasörün tamamını da taşıyabilirsiniz.
+- **`BASLAT.bat` ya da `baslat.sh` kullanıyorsanız** proje klasöründedir.
+
+`BASLAT.bat`'tan kurulum dosyasına geçerken de aynısını yapın: Programı kurun, bir kez açıp kapatın, sonra eski `veriler` klasörünü ve `config.json` dosyasını `%LOCALAPPDATA%\DijitalKutuphane` klasörüne kopyalayın. Giriş şifresi ve anahtarlar proje klasöründeki `.env` dosyasında duruyorsa onu da kopyalayın.
 
 ZIP yedeğini geri yüklemek için uygulamada bir düğme yoktur. Uygulamayı kapatın ve ZIP'in içindekileri (`kutuphane.db`, `config.json`, `thumbnails/` ve `Dijital_Kutuphane/`) `veriler/` klasörüne çıkartın. Şifre ve anahtarlar yedekte bulunmadığı için onları yeniden girmeniz gerekir.

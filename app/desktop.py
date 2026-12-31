@@ -1,59 +1,212 @@
-"""Native Desktop Shell for Dijital Kütüphane.
+"""The app in a window of its own, without a terminal or a browser tab.
 
-Provides a standalone Windows desktop application window using Edge WebView2 (PyWebView)
-with system tray integration (Pystray) while simultaneously serving the local network
-FastAPI backend for mobile and OPDS e-reader connections.
+The same server runs behind it, so phones and e-readers connect as usual. This is what the
+packaged Windows program starts; `python -m app.desktop` does the same from the source code.
 """
 
+import base64
+import contextlib
+import glob
+import html
 import logging
 import os
+import socket
 import sys
 import threading
 import time
 import urllib.request
 import webbrowser
+import zlib
+from pathlib import Path
 from typing import Any
 
-from PIL import Image, ImageDraw
+from PIL import Image
+
+from app.constants import APP_DIR, DATA_DIR, IS_FROZEN, IS_PORTABLE, STATIC_DIR
 
 logger = logging.getLogger(__name__)
 
+WINDOW_TITLE = "Dijital Kütüphane"
+PAPER = "#f4f0e7"
+NIGHT_PAPER = "#181512"
+# The installer looks for this name too, to close the program before replacing its files
+INSTANCE_NAME = "DijitalKutuphane"
+SLOWEST_START_SECONDS = 90.0
+
 
 def create_tray_icon_image() -> Image.Image:
-    """Create a crisp 64x64 PIL icon representing a book in brand colors for the system tray."""
-    size = (64, 64)
-    img = Image.new("RGBA", size, (0, 0, 0, 0))
-    draw = ImageDraw.Draw(img)
+    """Return the app's icon for the system tray."""
+    with Image.open(os.path.join(STATIC_DIR, "favicon.ico")) as icon:
+        return icon.convert("RGBA").resize((64, 64))
 
-    # Outer rounded rectangle (brand background)
-    brand_color = (192, 82, 46, 255)  # #c0522e
-    draw.rounded_rectangle([4, 4, 60, 60], radius=14, fill=brand_color)
 
-    # Book pages motif (cream/white)
-    page_color = (250, 248, 244, 255)
-    # Left page
-    draw.rounded_rectangle([14, 18, 30, 46], radius=3, fill=page_color)
-    # Right page
-    draw.rounded_rectangle([34, 18, 50, 46], radius=3, fill=page_color)
-    # Spine center
-    draw.line([32, 17, 32, 47], fill=(220, 210, 195, 255), width=2)
+def pick_port(first: int, host: str) -> int:
+    """Return the first port nobody uses; another copy of the app may be on the usual one."""
+    for port in range(first, first + 20):
+        with socket.socket(socket.AF_INET, socket.SOCK_STREAM) as probe:
+            probe.settimeout(0.2)
+            if probe.connect_ex(("127.0.0.1", port)) == 0:
+                continue
+        with socket.socket(socket.AF_INET, socket.SOCK_STREAM) as probe:
+            try:
+                probe.bind((host, port))
+            except OSError:
+                continue
+            return port
+    return first
 
-    return img
+
+def _message_page(message: str, detail: str = "") -> str:
+    """Build the page shown while the library opens, or when it cannot."""
+    font = ""
+    for path in glob.glob(
+        os.path.join(STATIC_DIR, "vendor", "fonts", "instrument-serif-italic-400-latin-[0-9]*")
+    ):
+        with open(path, "rb") as f:
+            data = base64.b64encode(f.read()).decode()
+        font = f"@font-face{{font-family:Ad;src:url(data:font/woff2;base64,{data})}}"
+    return f"""<!doctype html><html lang="tr"><meta charset="utf-8"><style>{font}
+:root{{color-scheme:light dark;--kagit:{PAPER};--yazi:#2b241c;--soluk:#75695a}}
+@media (prefers-color-scheme:dark){{:root{{--kagit:{NIGHT_PAPER};--yazi:#ece4d6;--soluk:#a3978a}}}}
+body{{margin:0;height:100vh;display:grid;place-content:center;justify-items:center;gap:14px;
+background:var(--kagit);color:var(--yazi);font:15px/1.6 system-ui,sans-serif;text-align:center}}
+h1{{margin:0;font:italic 400 64px/1 Ad,Georgia,serif}}p{{margin:0;max-width:52ch}}
+small{{color:var(--soluk);font-size:13px;user-select:text}}</style>
+<h1>Kütüphanem</h1><p>{html.escape(message)}</p><small>{html.escape(detail)}</small></html>"""
+
+
+def _webview2_installed() -> bool:
+    """Tell whether Edge's engine is there; without it Windows offers only Internet Explorer's."""
+    if sys.platform != "win32":
+        return True
+    import winreg
+
+    client = r"Microsoft\EdgeUpdate\Clients\{F3017226-FE2A-4295-8BDF-00C3A9A7E4C5}"
+    for root, folder in (
+        (winreg.HKEY_LOCAL_MACHINE, r"SOFTWARE\WOW6432Node"),
+        (winreg.HKEY_LOCAL_MACHINE, "SOFTWARE"),
+        (winreg.HKEY_CURRENT_USER, "SOFTWARE"),
+    ):
+        try:
+            with winreg.OpenKey(root, rf"{folder}\{client}") as key:
+                if winreg.QueryValueEx(key, "pv")[0] not in ("", "0.0.0.0"):  # nosec B104
+                    return True
+        except OSError:
+            continue
+    return False
+
+
+def _windows_is_dark() -> bool:
+    if sys.platform != "win32":
+        return False
+    import winreg
+
+    try:
+        with winreg.OpenKey(
+            winreg.HKEY_CURRENT_USER,
+            r"Software\Microsoft\Windows\CurrentVersion\Themes\Personalize",
+        ) as key:
+            return bool(winreg.QueryValueEx(key, "AppsUseLightTheme")[0] == 0)
+    except OSError:
+        return False
+
+
+def bring_window_forward() -> bool:
+    """Show this program's window if it has one; other windows may carry the same title."""
+    if sys.platform != "win32":
+        return False
+    import ctypes
+    from ctypes import wintypes
+
+    user = ctypes.WinDLL("user32")
+    kernel = ctypes.WinDLL("kernel32")
+    user.FindWindowExW.argtypes = [wintypes.HWND, wintypes.HWND, wintypes.LPCWSTR, wintypes.LPCWSTR]
+    user.FindWindowExW.restype = wintypes.HWND
+    kernel.OpenProcess.restype = wintypes.HANDLE
+
+    def program_of(process: wintypes.HANDLE) -> str:
+        path = ctypes.create_unicode_buffer(32768)
+        size = wintypes.DWORD(len(path))
+        kernel.QueryFullProcessImageNameW(process, 0, path, ctypes.byref(size))
+        return path.value.lower()
+
+    this_program = program_of(wintypes.HANDLE(-1))  # -1 stands for the current process
+    window = None
+    while window := user.FindWindowExW(None, window, None, WINDOW_TITLE):
+        if not user.IsWindowVisible(wintypes.HWND(window)):
+            continue
+        pid = wintypes.DWORD()
+        user.GetWindowThreadProcessId(wintypes.HWND(window), ctypes.byref(pid))
+        process = wintypes.HANDLE(kernel.OpenProcess(0x1000, False, pid))  # query name only
+        its_program = program_of(process)
+        kernel.CloseHandle(process)
+        if its_program != this_program:
+            continue
+        minimized = user.IsIconic(wintypes.HWND(window))
+        user.ShowWindow(wintypes.HWND(window), 9 if minimized else 5)  # SW_RESTORE, SW_SHOW
+        user.SetForegroundWindow(wintypes.HWND(window))
+        return True
+    return False
+
+
+def _windows_is_shutting_down() -> bool:
+    if sys.platform != "win32":
+        return False
+    import ctypes
+
+    return bool(ctypes.WinDLL("user32").GetSystemMetrics(0x2000))  # SM_SHUTTINGDOWN
+
+
+class SingleInstance:
+    """Lets one copy run per library; starting it again brings the open window forward."""
+
+    def __init__(self) -> None:
+        # Copies with another library (portable, source code) may run side by side
+        own = "" if IS_FROZEN and not IS_PORTABLE else f"-{zlib.crc32(APP_DIR.lower().encode()):x}"
+        self.name = INSTANCE_NAME + own
+        self._handle: Any = None
+
+    def _acquire(self) -> bool:
+        if sys.platform != "win32":
+            return True
+        import ctypes
+
+        kernel = ctypes.WinDLL("kernel32", use_last_error=True)
+        kernel.CreateMutexW.restype = ctypes.c_void_p
+        handle = kernel.CreateMutexW(None, False, self.name)
+        if ctypes.get_last_error() == 183:  # ERROR_ALREADY_EXISTS
+            kernel.CloseHandle(ctypes.c_void_p(handle))
+            return False
+        self._handle = handle  # Windows releases it when the program ends
+        return True
+
+    def claim(self, patience: float = 20.0) -> bool:
+        """Return True when this copy may start; False when an open one was shown instead."""
+        deadline = time.monotonic() + patience
+        while not self._acquire():
+            # No window: the previous copy is still opening, or saving before it ends
+            if bring_window_forward() or time.monotonic() > deadline:
+                return False
+            time.sleep(0.3)
+        return True
 
 
 class DesktopShell:
-    """Orchestrates the background FastAPI server and the native PyWebView desktop window."""
+    """Runs the server in the background and shows the library in a window."""
 
     def __init__(self, host: str = "127.0.0.1", port: int = 8000) -> None:
         self.host = host
         self.port = port
         scheme = "http"
-        self.url = f"{scheme}://{host}:{port}"  # NOSONAR
+        self.url = f"{scheme}://127.0.0.1:{port}"  # NOSONAR
         self.server_thread: threading.Thread | None = None
         self.server_instance: Any = None
         self.window: Any = None
         self.tray_icon: Any = None
-        self._is_running = True
+        self._closing = False
+        self._ended = threading.Event()
+
+    # ── Server ──────────────────────────────────────────────────────────────
 
     def _run_server(self) -> None:
         """Run Uvicorn server in a dedicated background thread."""
@@ -68,9 +221,21 @@ class DesktopShell:
             log_level="warning",
             access_log=False,
             lifespan="on",
+            timeout_graceful_shutdown=2,
         )
         self.server_instance = uvicorn.Server(config)
         self.server_instance.run()
+
+    def _start_server(self) -> None:
+        self.server_thread = threading.Thread(target=self._run_server, daemon=True)
+        self.server_thread.start()
+
+    def _stop_server(self) -> None:
+        """Let the server finish its writes; ending the program first could cut them short."""
+        if self.server_instance:
+            self.server_instance.should_exit = True
+        if self.server_thread:
+            self.server_thread.join(timeout=10)
 
     def wait_for_server(self, timeout: float = 15.0) -> bool:
         """Poll the /ready endpoint until the server is ready or timeout expires."""
@@ -83,109 +248,199 @@ class DesktopShell:
                     if resp.status == 200:
                         return True
             except Exception:
-                time.sleep(0.2)
+                if self.server_thread and not self.server_thread.is_alive():
+                    return False
+                time.sleep(0.1)
         return False
 
+    # ── Tray icon ───────────────────────────────────────────────────────────
+
     def _setup_tray(self) -> None:
-        """Initialize Pystray system tray icon with context menu."""
+        """Put the app's icon next to the clock."""
+        if self.tray_icon:
+            return
         try:
             import pystray
 
-            def on_open(icon: Any, item: Any) -> None:
+            def show(_icon: Any, _item: Any) -> None:
                 if self.window:
-                    try:
+                    if not bring_window_forward():
                         self.window.show()
-                        self.window.restore()
-                    except Exception as exc:
-                        logger.debug("Tray open restore ignored: %s", exc)
-
-            def on_browser(icon: Any, item: Any) -> None:
-                webbrowser.open(self.url)
-
-            def on_quit(icon: Any, item: Any) -> None:
-                self.quit()
+                else:
+                    webbrowser.open(self.url)
 
             menu = pystray.Menu(
-                pystray.MenuItem("Kütüphaneyi Aç", on_open, default=True),
-                pystray.MenuItem("Tarayıcıda Aç", on_browser),
+                pystray.MenuItem("Kütüphaneyi aç", show, default=True),
+                pystray.MenuItem("Tarayıcıda aç", lambda: webbrowser.open(self.url)),
                 pystray.Menu.SEPARATOR,
-                pystray.MenuItem("Çıkış", on_quit),
+                pystray.MenuItem("Çıkış", lambda: self.quit()),
+            )
+            self.tray_icon = pystray.Icon(
+                "DijitalKutuphane", create_tray_icon_image(), WINDOW_TITLE, menu
+            )
+            threading.Thread(target=self.tray_icon.run, daemon=True).start()
+        except Exception as exc:
+            logger.warning("Tray icon could not be shown: %s", exc)
+
+    # ── Window ──────────────────────────────────────────────────────────────
+
+    def _open_library(self) -> None:
+        """Replace the opening page with the library once the server answers."""
+        self.window.events.loaded.wait(20)  # the server may well be ready before the window is
+        if self.wait_for_server(SLOWEST_START_SECONDS):
+            self._allow_browser_habits()
+            # Replaced, so that going back does not return to the opening page
+            self.window.run_js(f"location.replace('{self.url}')")
+        elif not self._closing:
+            log_dir = os.path.join(DATA_DIR, "logs")
+            self.window.load_html(
+                _message_page(
+                    "Kitaplığın açılamadı. Programı kapatıp yeniden aç; olmazsa bilgisayarı yeniden başlat.",
+                    f"Ayrıntılar bu klasörde: {log_dir}",
+                )
             )
 
-            icon_img = create_tray_icon_image()
-            self.tray_icon = pystray.Icon("DijitalKutuphane", icon_img, "Dijital Kütüphane", menu)
-            threading.Thread(target=self.tray_icon.run, daemon=True).start()
-        except Exception as e:
-            print(f"System tray icon could not be initialized: {e}")
+    def _allow_browser_habits(self) -> None:
+        """Bring back right click, F5 and Ctrl with +/-, which pywebview turns off."""
+        if sys.platform != "win32":
+            return
+        try:
+            from System import Action  # type: ignore[import-not-found]
+
+            view = self.window.native.browser.webview
+
+            def allow() -> None:
+                view.CoreWebView2.Settings.AreDefaultContextMenusEnabled = True
+                view.CoreWebView2.Settings.AreBrowserAcceleratorKeysEnabled = True
+
+            view.Invoke(Action(allow))
+        except Exception as exc:
+            logger.warning("Right click and shortcuts stay off: %s", exc)
+
+    def _on_closing(self) -> bool:
+        """Hide the window at once, but keep the page until it has saved the reading position."""
+        if self._closing or _windows_is_shutting_down():
+            return True
+        self._closing = True
+        self.window.hide()
+        threading.Thread(target=self._save_and_close, daemon=True).start()
+        return False
+
+    def _save_and_close(self) -> None:
+        def save() -> None:
+            try:
+                self.window.evaluate_js("window.flushReadingProgress?.(); 1")
+                time.sleep(0.4)
+            except Exception as exc:
+                logger.debug("Reading position was not asked for: %s", exc)
+
+        saver = threading.Thread(target=save, daemon=True)
+        saver.start()
+        saver.join(timeout=2)
+        self.window.destroy()
+
+    def _show_window(self) -> None:
+        """Show the library in its own window until the reader closes it."""
+        import webview
+
+        storage = os.path.join(APP_DIR, "pencere")
+        os.makedirs(storage, exist_ok=True)
+        was_maximized = Path(storage, "buyuk")
+        webview.settings["ALLOW_DOWNLOADS"] = True
+        webview.settings["ALLOW_FILE_URLS"] = False
+        screen = webview.screens[0]
+        self.window = webview.create_window(
+            title=WINDOW_TITLE,
+            html=_message_page("Kitaplığın açılıyor…"),
+            width=min(1280, screen.width - 40),
+            height=min(840, screen.height - 80),
+            min_size=(420, 560),
+            maximized=was_maximized.exists(),
+            background_color=NIGHT_PAPER if _windows_is_dark() else PAPER,
+            text_select=True,
+        )
+        self.window.events.closing += self._on_closing
+        self.window.events.maximized += lambda: was_maximized.touch()
+        self.window.events.restored += lambda: was_maximized.unlink(missing_ok=True)
+        self._setup_tray()
+        webview.start(
+            self._open_library,
+            gui="edgechromium" if sys.platform == "win32" else None,
+            # Theme, text size and zoom are remembered by the page itself
+            private_mode=False,
+            storage_path=storage,
+            icon=os.path.join(STATIC_DIR, "favicon.ico"),
+            localization={
+                "global.saveFile": "Dosyayı kaydet",
+                "windows.fileFilter.allFiles": "Bütün dosyalar",
+            },
+        )
+
+    def _show_in_browser(self) -> None:
+        """Fall back to the reader's browser; the tray icon ends the program."""
+        self._setup_tray()
+        if self.wait_for_server(SLOWEST_START_SECONDS):
+            webbrowser.open(self.url)
+        with contextlib.suppress(KeyboardInterrupt):
+            while not self._ended.is_set():
+                self._ended.wait(1)
 
     def quit(self) -> None:
-        """Gracefully shut down window, tray icon, and Uvicorn server."""
-        self._is_running = False
-        if self.tray_icon:
-            try:
-                self.tray_icon.stop()
-            except Exception as exc:
-                logger.debug("Tray icon stop ignored during quit: %s", exc)
+        """Close the window, or end the program when there is none."""
         if self.window:
-            try:
-                self.window.destroy()
-            except Exception as exc:
-                logger.debug("Window destroy ignored during quit: %s", exc)
-        if self.server_instance:
-            self.server_instance.should_exit = True
+            self.window.destroy()
+        else:
+            self._ended.set()
 
     def launch(self) -> None:
-        """Start server and present native desktop window or fallback browser."""
-        print(f"[*] Dijital Kütüphane başlatılıyor: {self.url}")
-
-        # Disable main.py auto browser opener so shell handles presentation
+        """Start the server and show the library; returns when the reader is done."""
         os.environ["AUTO_OPEN_BROWSER"] = "False"
-
-        self.server_thread = threading.Thread(target=self._run_server, daemon=True)
-        self.server_thread.start()
-
-        if not self.wait_for_server():
-            print("[!] Sunucu zaman aşımına uğradı, başlatılamadı.")
-            sys.exit(1)
-
-        print("[+] Sunucu hazır. Yerel masaüstü arayüzü açılıyor...")
-
-        # Try pywebview for native Windows Edge Chromium WebView2 window
+        os.environ["PORT"] = str(self.port)
+        self._start_server()
         try:
-            import webview
+            if _webview2_installed():
+                self._show_window()
+            else:
+                self._show_in_browser()
+        except Exception as exc:
+            if self._closing:
+                raise
+            logger.warning("No window could be opened, using the browser: %s", exc)
+            self.window = None
+            self._show_in_browser()
+        finally:
+            if self.tray_icon:
+                self.tray_icon.stop()
+            self._stop_server()
 
-            self._setup_tray()
 
-            self.window = webview.create_window(
-                title="Dijital Kütüphane",
-                url=self.url,
-                width=1280,
-                height=840,
-                min_size=(960, 640),
-                confirm_close=False,
-                text_select=True,
-            )
-
-            # Start webview loop (blocks until window is closed)
-            webview.start(gui="edgechromium")
-
-            # After window closes, perform clean exit
-            self.quit()
-
-        except Exception as err:
-            print(f"[*] PyWebView kullanılamadı ({err}). Varsayılan tarayıcı moduna geçiliyor.")
-            webbrowser.open(self.url)
-            try:
-                while self._is_running:
-                    time.sleep(1)
-            except KeyboardInterrupt:
-                self.quit()
+def _keep_output() -> None:
+    """Send messages to a file: a program without a terminal has nowhere to print them."""
+    if sys.stdout is not None and sys.stderr is not None:
+        return
+    folder = os.path.join(DATA_DIR, "logs")
+    os.makedirs(folder, exist_ok=True)
+    out = open(  # noqa: SIM115 - stays open as long as the program runs
+        os.path.join(folder, "pencere.log"), "w", encoding="utf-8", buffering=1
+    )
+    sys.stdout = sys.stderr = out
 
 
 def main() -> None:
     """Launch the native desktop shell."""
-    shell = DesktopShell()
-    shell.launch()
+    instance = SingleInstance()
+    if not instance.claim():
+        return
+    _keep_output()
+    host = os.environ.get("HOST", "").strip() or "0.0.0.0"  # nosec B104 - phones; needs a password
+    port = pick_port(int(os.environ.get("PORT", "").strip() or 8000), host)
+    DesktopShell(host=host, port=port).launch()
+    if sys.platform == "win32":
+        # Everything is saved and closed by now. Leaving the usual way takes five more seconds to
+        # unload .NET, and the program could not be opened again meanwhile.
+        logging.shutdown()
+        sys.stdout.flush()
+        os._exit(0)
 
 
 if __name__ == "__main__":

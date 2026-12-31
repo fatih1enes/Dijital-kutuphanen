@@ -340,12 +340,7 @@ async function exportFullLibraryZip() {
     const res = await apiFetch('/api/database/export-full-zip', { method: 'POST', timeout: 0 });
     if (!res?.ok) throw new Error(`HTTP ${res?.status}`);
     const { id, filename, size } = await res.json();
-    const link = document.createElement('a');
-    link.href = `/api/database/export-full-zip?id=${encodeURIComponent(id)}`;
-    link.download = filename;
-    document.body.append(link);
-    link.click();
-    link.remove();
+    downloadFile(`/api/database/export-full-zip?id=${encodeURIComponent(id)}`, filename);
     const mb = size / 1048576;
     const text = `Yedek hazır, iniyor (${mb < 10 ? mb.toFixed(1).replace('.', ',') : Math.round(mb)} MB).`;
     say(text);
@@ -456,7 +451,7 @@ async function refreshSettings() {
   window.appSettings = await res.json();
   // Kitap doğrudan bağlantıyla açıldıysa sohbet, ayarlar gelmeden çizilmiştir
   const messages = document.getElementById('workspace-chat-messages');
-  if (messages?.querySelector('.ask-intro')) renderAskIntro(messages);
+  if (messages?.querySelector('.ask-intro') && !messages.querySelector('.chat-user')) renderAskIntro(messages);
 }
 
 // Anahtar artık yalnız sunucuda durur; tarayıcıda kalmış eski kopyalar silinir

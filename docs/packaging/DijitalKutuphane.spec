@@ -1,150 +1,78 @@
 # -*- mode: python ; coding: utf-8 -*-
-"""
-PyInstaller Spec Configuration for Dijital Kütüphane
-Produces a high-performance, directory-based distribution (--onedir)
-ensuring that user data in veriler/ and configurations are fully persistent.
+"""PyInstaller recipe for the Windows program. Run it through paketle.py, next to this file.
+
+It makes a folder rather than one large file: that starts faster, and antivirus programs trust it
+more. Books and settings are never in this folder, see _packaged_app_dir in app/constants.py.
 """
 
 import os
+import tomllib
 
-ROOT_DIR = os.path.abspath(
-    os.path.join(globals().get("SPECPATH", os.path.dirname(os.path.abspath(__file__))), "..", "..")
+from PyInstaller.utils.hooks import collect_submodules
+from PyInstaller.utils.win32.versioninfo import (
+    FixedFileInfo,
+    StringFileInfo,
+    StringStruct,
+    StringTable,
+    VarFileInfo,
+    VarStruct,
+    VSVersionInfo,
 )
 
-block_cipher = None
+ROOT_DIR = os.path.abspath(os.path.join(SPECPATH, "..", ".."))  # noqa: F821 - from PyInstaller
 
-# Collect hidden modules and submodules
-hidden_imports = [
-    # Uvicorn core & auto-discovery protocols
-    "uvicorn",
-    "uvicorn.logging",
-    "uvicorn.loops",
-    "uvicorn.loops.auto",
-    "uvicorn.protocols",
-    "uvicorn.protocols.http",
-    "uvicorn.protocols.http.auto",
-    "uvicorn.protocols.websockets",
-    "uvicorn.protocols.websockets.auto",
-    "uvicorn.lifespan",
-    "uvicorn.lifespan.on",
-    # FastAPI & Starlette
-    "fastapi",
-    "starlette",
-    "starlette.middleware",
-    "starlette.middleware.sessions",
-    "fastapi_cache",
-    "fastapi_cache.backends.inmemory",
-    "jinja2",
-    "itsdangerous",
-    "dotenv",
-    "httpx",
-    # Database & async
-    "aiosqlite",
-    "sqlite3",
-    # Document, PDF, EPUB & TTS processing
-    "pdfplumber",
-    "pdf2image",
-    "PIL",
-    "pytesseract",
-    "pypdfium2",
-    "defusedxml",
-    "edge_tts",
-    # AI Providers
-    "google.genai",
-    "openai",
-    # Telegram & Networking
-    "telethon",
-    "cryptg",
-    "multipart",
-    # Internal application core, routers & services
-    "app.ai_router",
-    "app.desktop",
-    "app.durable_queue",
-    "app.event_bus",
-    "app.repositories.document_repository",
-    "app.routers.auth",
-    "app.routers.books",
-    "app.routers.chat",
-    "app.routers.collections",
-    "app.routers.debate",
-    "app.routers.opds",
-    "app.routers.settings",
-    "app.routers.srs",
-    "app.routers.tasks",
-    "app.routers.telegram",
-    "app.routers.tts",
-    "app.services.ai_service",
-    "app.services.cascade_manager",
-    "app.services.chunking_service",
-    "app.services.fsrs_service",
-    "app.services.handoff_service",
-    "app.services.hybrid_search",
-    "app.services.knowledge_graph",
-    "app.services.multi_agent_debate",
-    "app.services.ocr_layer_service",
-    "app.services.pdf_compressor",
-    "app.services.pkm_exporter",
-    "app.services.serendipity_engine",
-    "app.services.session_manager",
-    "app.services.smart_collections",
-    "app.services.telegram_service",
-    "app.services.toc_service",
-    "app.services.tts_service",
-    "app.services.watchfolder_service",
-    "webview",
-    "pystray",
-]
+with open(os.path.join(ROOT_DIR, "pyproject.toml"), "rb") as f:
+    project = tomllib.load(f)["project"]
 
-# Assets and templates bundled into read-only internal directory
-datas = [
-    (os.path.join(ROOT_DIR, "templates"), "templates"),
-    (os.path.join(ROOT_DIR, "static"), "static"),
-    (os.path.join(ROOT_DIR, ".env.example"), "."),
-]
+numbers = tuple(int(part) for part in project["version"].split(".")) + (0,)
+version_info = VSVersionInfo(
+    ffi=FixedFileInfo(filevers=numbers, prodvers=numbers),
+    kids=[
+        StringFileInfo(
+            [
+                StringTable(
+                    "041f04b0",  # Turkish, Unicode
+                    [
+                        StringStruct("CompanyName", project["authors"][0]["name"]),
+                        StringStruct("FileDescription", "Dijital Kütüphane"),
+                        StringStruct("FileVersion", project["version"]),
+                        StringStruct("ProductName", "Dijital Kütüphane"),
+                        StringStruct("ProductVersion", project["version"]),
+                        StringStruct("OriginalFilename", "DijitalKutuphane.exe"),
+                    ],
+                )
+            ]
+        ),
+        VarFileInfo([VarStruct("Translation", [0x041F, 1200])]),
+    ],
+)
 
-a = Analysis(
-    [os.path.join(ROOT_DIR, "main.py")],
+a = Analysis(  # noqa: F821
+    [os.path.join(ROOT_DIR, "app", "desktop.py")],
     pathex=[ROOT_DIR],
-    binaries=[],
-    datas=datas,
-    hiddenimports=hidden_imports,
-    hookspath=[],
-    hooksconfig={},
-    runtime_hooks=[],
-    excludes=["tests", "docs", "pytest", "_pytest"],
-    win_no_prefer_redirects=False,
-    win_private_assemblies=False,
-    cipher=block_cipher,
-    noarchive=False,
+    datas=[
+        (os.path.join(ROOT_DIR, "templates"), "templates"),
+        (os.path.join(ROOT_DIR, "static"), "static"),
+        (os.path.join(ROOT_DIR, "LICENSE"), "."),
+    ],
+    # Loaded by name while running, so PyInstaller cannot see them in the code
+    hiddenimports=[
+        *collect_submodules("app"),
+        *collect_submodules("uvicorn"),
+        "fastapi_cache.backends.inmemory",
+        "cryptg",
+    ],
+    excludes=["tests", "pytest", "_pytest", "tkinter"],
 )
+pyz = PYZ(a.pure)  # noqa: F821
 
-pyz = PYZ(a.pure, a.zipped_data, cipher=block_cipher)
-
-exe = EXE(
+exe = EXE(  # noqa: F821
     pyz,
     a.scripts,
-    [],
     exclude_binaries=True,
     name="DijitalKutuphane",
-    debug=False,
-    bootloader_ignore_signals=False,
-    strip=False,
-    upx=False,
-    console=True,
-    disable_windowed_traceback=False,
-    argv_emulation=False,
-    target_arch=None,
-    codesign_identity=None,
-    entitlements_file=None,
+    console=False,
+    icon=os.path.join(ROOT_DIR, "static", "favicon.ico"),
+    version=version_info,
 )
-
-coll = COLLECT(
-    exe,
-    a.binaries,
-    a.zipfiles,
-    a.datas,
-    strip=False,
-    upx=False,
-    upx_exclude=[],
-    name="DijitalKutuphane",
-)
+coll = COLLECT(exe, a.binaries, a.datas, name="DijitalKutuphane")  # noqa: F821

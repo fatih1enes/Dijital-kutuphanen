@@ -83,7 +83,7 @@ function detailHtml(b) {
       <div class="detail-menu" id="detail-menu" inert>
         <button type="button" id="btn-modal-fav" onclick="toggleFavorite('${b.hash}')">${b.is_favorite ? 'Favorilerden çıkar' : 'Favorilere ekle'}</button>
         <button type="button" id="btn-modal-vault-${b.hash}" onclick="toggleVaultBookByHash('${b.hash}')">${vaulted ? 'Çevrimdışı kopyayı sil' : 'Çevrimdışı kaydet'}</button>
-        <button type="button" onclick="window.open('/api/download/${b.hash}', '_blank')">Dosyayı indir</button>
+        <button type="button" onclick="downloadFile('/api/download/${b.hash}')">Dosyayı indir</button>
         <label class="detail-menu-file">Kapağı değiştir<input type="file" accept="image/*" onchange="uploadCover('${b.hash}', this)"></label>
         ${analyzed ? `<button type="button" onclick="reanalyzeBookModal('${b.hash}')">Özeti yeniden çıkar</button>` : ''}
         ${isPdf ? `<button type="button" onclick="compressBook('${b.hash}')">Dosyayı küçült</button>` : ''}

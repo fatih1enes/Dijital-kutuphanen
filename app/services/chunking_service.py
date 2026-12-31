@@ -4,7 +4,9 @@ import os
 import re
 from typing import Any
 
+from app.constants import LIBRARY_ROOT
 from app.logger import log_event
+from app.utils import resolve_portable_book_path
 
 
 def _split_text_into_chunks(text: str, max_chars: int = 600, overlap_chars: int = 100) -> list[str]:
@@ -336,4 +338,7 @@ async def find_books_with_outdated_index(db: Any) -> list[tuple[str, str, str]]:
         """,
         (STRUCTURED_INDEX_VERSION,),
     )
-    return [(str(r[0] or ""), str(r[1] or ""), str(r[2])) for r in await cur.fetchall()]
+    return [
+        (resolve_portable_book_path(r[0], LIBRARY_ROOT), str(r[1] or ""), str(r[2]))
+        for r in await cur.fetchall()
+    ]

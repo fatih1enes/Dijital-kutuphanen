@@ -48,7 +48,7 @@ PDF, EPUB ve TXT dosyalarınızı bir araya getirir; altını çizdiğiniz satı
 - **Telefonda devam edin:** Ekrandaki QR kodu aynı Wi-Fi ağındaki telefonunuzla okutunca kitap kaldığınız sayfadan açılır.
 - **OPDS 1.2 kataloğu (`/opds`):** KOReader, Moon+ Reader, Librera ve Thorium Reader gibi OPDS destekleyen uygulamalar kitaplarınızı buradan indirebilir.
 - **Çevrimdışı okuma:** Seçtiğiniz kitaplar tarayıcıya kaydedilir (`IndexedDB`, şifrelenmeden); sunucu kapalıyken de okunur. Uygulama telefona ya da bilgisayara yüklenebilir (PWA).
-- **Masaüstü penceresi:** İsteğe bağlı **PyWebView + Pystray** ile tarayıcı yerine kendi penceresinde açılır (`python -m app.desktop`).
+- **Masaüstü penceresi:** Windows kurulum dosyasıyla kendi penceresinde açılır, saatin yanındaki simgeden tarayıcıda da açabilirsiniz. Kaynak koddan `python -m app.desktop` ile çalışır.
 
 ### 4. Kitap Ekleme, Bakım ve Dışa Aktarma
 - **Toplu ekleme:** Dosyaları sürükleyip bırakın. Açılamayan ya da şifreli dosyalar nedeni söylenerek ayrılır, kitaplığa karışmaz.
@@ -79,14 +79,26 @@ Aşağıdaki arka uç modülleri REST uç noktaları (tanımları: `/openapi.jso
 
 | Bileşen | Durum | Açıklama |
 | :--- | :---: | :--- |
-| **Python 3.14+** | **Zorunlu** | Windows, macOS (Apple Silicon & Intel) ve Linux desteklenir *(Docker kurulumunda gerekmez)*. |
+| **Python 3.14+** | Duruma göre | Windows kurulum dosyasında ve Docker'da gerekmez. Kaynak koddan çalıştırmak için zorunludur; Windows, macOS (Apple Silicon & Intel) ve Linux desteklenir. |
 | **Tesseract OCR (`tur` + `eng`)** | İsteğe Bağlı | Yalnızca taranmış (metin katmanı olmayan salt resim) PDF'lerde OCR için kullanılır. |
 | **Poppler (`pdftoppm`)** | İsteğe Bağlı | Dahili `pypdfium2` motoruna ek yedek PDF görsel işleyici olarak kullanılır. |
-| **PyWebView + Pystray** | İsteğe Bağlı | Tarayıcı yerine sistem tepsili yerel masaüstü penceresi (`app/desktop.py`) için kullanılır. |
+| **PyWebView + Pystray** | İsteğe Bağlı | Tarayıcı yerine kendi penceresinde açılması (`app/desktop.py`) için kullanılır; Windows kurulum dosyasında hazırdır. |
 
 ---
 
-### Seçenek 1: Tek Tıkla / Tek Komutla Kurulum (Önerilen)
+### Seçenek 1: Windows Kurulum Dosyası (Önerilen)
+
+[Son sürümün](https://github.com/fatih1enes/Dijital-kutuphanen/releases/latest) altından birini indirin. İkisi de Python ya da başka bir şey kurmanızı gerektirmez:
+
+- **`DijitalKutuphane-Kurulum.exe`** programı kurar, başlat menüsüne ekler. Yönetici izni istemez. Kitaplarınız `%LOCALAPPDATA%\DijitalKutuphane` klasöründe durur; programı güncellemek ya da kaldırmak onlara dokunmaz.
+- **`DijitalKutuphane-Tasinabilir.zip`** kurulum istemez. Klasörü istediğiniz yere (USB bellek de olur) açıp `DijitalKutuphane.exe` dosyasını çalıştırın; kitaplar aynı klasörde kalır.
+
+> [!NOTE]
+> Program ücretli bir sertifikayla imzalı olmadığı için Windows ilk açılışta "bilgisayarınızı korudu" uyarısı gösterebilir: **Ek bilgi > Yine de çalıştır**. Ağ izni sorusu telefondan okuyabilmeniz içindir; izin vermezseniz program bu bilgisayarda aynen çalışır.
+
+---
+
+### Seçenek 2: Kaynak Koddan Tek Tıkla / Tek Komutla
 
 Önce projeyi indirin: [son sürümün](https://github.com/fatih1enes/Dijital-kutuphanen/releases/latest) altındaki **Source code (zip)** dosyasını indirip bir klasöre açın ya da `git clone` kullanın.
 
@@ -122,7 +134,7 @@ chmod +x baslat.sh
 
 ---
 
-### Seçenek 2: Docker / Docker Compose (Sunucu ve NAS Kurulumu)
+### Seçenek 3: Docker / Docker Compose (Sunucu ve NAS Kurulumu)
 
 Docker imajı Python 3.15, Poppler ve Tesseract OCR (`tur` + `eng`) bileşenleri hazır kurulu ve `appuser` (`UID:GID 1000:1000`, root olmayan kullanıcı) yetkisiyle gelir.
 
@@ -148,7 +160,7 @@ Sunucu hazır olduğunda `http://localhost:8000` adresinden erişebilirsiniz (`/
 
 ---
 
-### Seçenek 3: Standart Manuel Python Kurulumu
+### Seçenek 4: Standart Manuel Python Kurulumu
 
 ```bash
 git clone https://github.com/fatih1enes/Dijital-kutuphanen.git
@@ -163,24 +175,25 @@ python main.py
 
 ---
 
-### Seçenek 4: Masaüstü Uygulaması Modu ve Taşınabilir Paketleme
+### Seçenek 5: Kaynak Koddan Kendi Penceresinde
 
-Tarayıcı sekmesi yerine sistem tepsisi (System Tray) destekli yerel masaüstü penceresinde çalıştırmak için:
+Tarayıcı sekmesi yerine ayrı bir pencerede çalıştırmak için:
 ```bash
 pip install -e ".[desktop]"
 python -m app.desktop
 ```
 
-PyInstaller ile bağımsız klasör dağıtımı (`dist/DijitalKutuphane`) üretmek için:
+Windows kurulum dosyasını ve taşınabilir ZIP'i kendiniz üretmek için ([Inno Setup](https://jrsoftware.org/isdl.php) 6.3+ kurulu olmalı; yoksa yalnızca ZIP üretilir):
 ```bash
-pip install pyinstaller
-pyinstaller docs/packaging/DijitalKutuphane.spec
+pip install ".[desktop,paketleme]"
+python docs/packaging/paketle.py
 ```
+Dosyalar `dist/` klasörüne yazılır. GitHub'da `v1.0.0` gibi bir etiket gönderildiğinde aynı dosyaları `release.yml` üretir, kurup açarak dener ve taslak sürüme ekler.
 
 ---
 
 ### İlk Açılış
-1. Tarayıcınızda **`http://localhost:8000`** adresini açın.
+1. Programı açın; kaynak koddan ya da Docker ile çalıştırdıysanız tarayıcınızda **`http://localhost:8000`** adresine gidin.
 2. İlk PDF, EPUB veya TXT dosyanızı ekrana sürükleyip bırakın. Hemen okumaya başlayabilirsiniz.
 3. Özet ve soru sorma için **Ayarlar > Yapay zekâ** bölümüne ücretsiz bir **[Google Gemini API anahtarı](https://aistudio.google.com/)** girin ya da **Ollama / LM Studio** seçin *(isteğe bağlı)*.
 4. Telefon veya e-okuyucu bağlayacaksanız **Ayarlar > Telefon** bölümünden bir giriş şifresi belirleyin *(isteğe bağlı)*.
@@ -305,7 +318,7 @@ flowchart TD
 │
 ├── app/
 │   ├── main.py                  # Uygulama yaşam döngüsü (lifespan), güvenlik katmanları, /ws, /health
-│   ├── desktop.py               # İsteğe bağlı PyWebView + Pystray masaüstü uygulaması kabuğu
+│   ├── desktop.py               # Uygulamayı kendi penceresinde açar (Windows programının giriş noktası)
 │   ├── config.py & constants.py # Ortam değişkenleri, sınırlar, yol çözümleme ve Tesseract algılama
 │   ├── database.py & models.py  # SQLite WAL şeması, şema göçleri (migrations), FTS5 ve Pydantic modelleri
 │   ├── auth.py                  # Soket bazlı localhost doğrulaması, oturum yönetimi ve brute-force koruması
@@ -385,7 +398,7 @@ pytest -v tests/
 - **Search inside every book**: page-level `SQLite FTS5` search next to title and author search, without using any AI quota.
 - **Optional AI**: summaries, topics and answers with clickable page numbers, using **Google Gemini** (with automatic fallback between five models) or a local **Ollama / LM Studio** model. Adding and reading books needs no key.
 - **Flashcards**: built from your highlights and notes, scheduled with *FSRS v5*.
-- **Phone, e-reader and offline**: QR code to continue on your phone, an **OPDS 1.2** catalog (`/opds`) for apps such as KOReader, Moon+ Reader, Librera and Thorium Reader, books saved in the browser (`IndexedDB`), installable PWA, optional **PyWebView + Pystray** desktop window.
+- **Phone, e-reader and offline**: QR code to continue on your phone, an **OPDS 1.2** catalog (`/opds`) for apps such as KOReader, Moon+ Reader, Librera and Thorium Reader, books saved in the browser (`IndexedDB`), installable PWA, and its own desktop window in the Windows program.
 - **Adding and maintaining**: bulk upload, watched folder, Telegram import, possible-duplicate list, local PDF compression, one-click ZIP backup without passwords or keys *(restore by extracting into `veriler/` while the app is closed)*, **Obsidian (`.md`) / Anki (`.tsv`) / BibTeX (`.bib`)** export.
 
 ### Experimental API
@@ -395,7 +408,7 @@ The following backend services are exposed as REST endpoints (described in `/ope
 
 ### Quick Start
 
-1. **Windows (One-Click)**: Install Python 3.14+ (*with `Add python.exe to PATH` checked*) and double-click **`BASLAT.bat`** *(creates `%USERPROFILE%\.dijital_kutuphane_venv` unless `.venv` exists)*.
+1. **Windows**: Download **`DijitalKutuphane-Kurulum.exe`** (installer, no admin rights) or **`DijitalKutuphane-Tasinabilir.zip`** (portable) from the [latest release](https://github.com/fatih1enes/Dijital-kutuphanen/releases/latest). No Python needed. The files are not code-signed, so SmartScreen may warn: *More info > Run anyway*. To run from source instead, install Python 3.14+ (*with `Add python.exe to PATH` checked*) and double-click **`BASLAT.bat`**.
 2. **macOS & Linux (One-Command)**:
    ```bash
    chmod +x baslat.sh

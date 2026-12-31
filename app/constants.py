@@ -4,18 +4,38 @@ import sys
 
 from dotenv import load_dotenv
 
+PORTABLE_MARK = "tasinabilir.txt"
+
+
+def _packaged_app_dir(program_dir: str) -> str:
+    """Return where the packaged program keeps the reader's books, settings and database.
+
+    The portable copy keeps them beside the program, so the folder can be carried around. The
+    installed one keeps them in the reader's own folder: updating or removing the program must
+    not touch them.
+    """
+    if os.path.exists(os.path.join(program_dir, PORTABLE_MARK)):
+        return program_dir
+    return os.path.join(
+        os.environ.get("LOCALAPPDATA") or os.path.expanduser("~"), "DijitalKutuphane"
+    )
+
+
 # Base directory resolution (handles standard Python execution & PyInstaller frozen bundles)
 IS_FROZEN = getattr(sys, "frozen", False)
 if IS_FROZEN:
+    _program_dir = os.path.dirname(sys.executable)
     # Read-only bundled resources (static assets, templates) live in _MEIPASS or _internal
-    BUNDLE_ROOT = getattr(sys, "_MEIPASS", os.path.dirname(sys.executable))
-    # Mutable application directory (user's veriler folder, config.json, .env) lives next to executable
-    APP_DIR = os.path.dirname(sys.executable)
+    BUNDLE_ROOT = getattr(sys, "_MEIPASS", _program_dir)
+    # Mutable application directory (user's veriler folder, config.json, .env)
+    APP_DIR = _packaged_app_dir(_program_dir)
+    os.makedirs(APP_DIR, exist_ok=True)
 else:
     BUNDLE_ROOT = os.path.dirname(os.path.dirname(os.path.realpath(os.path.abspath(__file__))))
     APP_DIR = BUNDLE_ROOT
 
 PROJECT_ROOT = APP_DIR
+IS_PORTABLE = os.path.exists(os.path.join(APP_DIR, PORTABLE_MARK))
 
 _env_path = os.path.join(APP_DIR, ".env")
 if os.path.exists(_env_path):

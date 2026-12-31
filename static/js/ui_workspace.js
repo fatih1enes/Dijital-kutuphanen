@@ -735,7 +735,7 @@
         return;
       }
       closeReaderPops();
-      window.open(`/api/books/${activeWorkspaceBook.hash}/export/${format}`, '_blank');
+      downloadFile(`/api/books/${activeWorkspaceBook.hash}/export/${format}`);
     }
     window.exportCurrentWorkspaceBook = exportCurrentWorkspaceBook;
 

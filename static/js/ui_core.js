@@ -17,6 +17,17 @@
     }
     window.getBookCoverUrl = getBookCoverUrl;
 
+    // Yeni sekme açmadan indirir: masaüstü penceresinde sekme yoktur. Ad verilmezse sunucunun verdiği ad kullanılır.
+    function downloadFile(url, name = '') {
+      const link = document.createElement('a');
+      link.href = url;
+      link.download = name;
+      document.body.append(link);
+      link.click();
+      link.remove();
+    }
+    window.downloadFile = downloadFile;
+
 
     // --- CATEGORY LABELS ---
     function buildCategoryTags() {

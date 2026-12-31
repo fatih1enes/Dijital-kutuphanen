@@ -42,6 +42,9 @@ logs/
 .coverage
 htmlcov/
 
+# Window mode: page storage (python -m app.desktop)
+/pencere/
+
 # Build & Packaging
 build/
 dist/

@@ -127,6 +127,9 @@ async def test_running_answer_stays_with_its_book(live_server_url: str) -> None:
         await page.evaluate("() => { openWorkspace(allBooks[0]); }")
         await page.evaluate(ask, "Birinci soru")
         await page.evaluate("() => streams[0].token('ilk parca ')")
+        # Settings that arrive late must not draw the empty chat over a started one
+        await page.evaluate("() => refreshSettings()")
+        assert "Birinci soru" in await page.evaluate(shown)
 
         # The other book starts empty and can be asked at once
         await page.evaluate(f"() => {{ openWorkspace({other}); }}")

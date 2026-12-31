@@ -137,6 +137,7 @@ async def _init_lifespan_resources(app: FastAPI) -> asyncio.Task:
     from app.routers.settings import _get_local_ip
 
     local_ip = _get_local_ip()
+    port = os.environ.get("PORT", "8000")
     if not active_pwd:
         if _is_unprotected_remote_allowed():
             log_event(
@@ -148,13 +149,13 @@ async def _init_lifespan_resources(app: FastAPI) -> asyncio.Task:
             log_event(
                 "security",
                 "INFO",
-                f"ACCESS_PASSWORD henüz ayarlanmamış. Telefondan erişim için Ayarlar > Telefon bölümünden şifre belirleyebilirsin (Ağ IP: http://{local_ip}:8000).",
+                f"ACCESS_PASSWORD henüz ayarlanmamış. Telefondan erişim için Ayarlar > Telefon bölümünden şifre belirleyebilirsin (Ağ IP: http://{local_ip}:{port}).",
             )
     else:
         log_event(
             "security",
             "INFO",
-            f"ACCESS_PASSWORD aktif. Telefondan bağlantı adresi: http://{local_ip}:8000",
+            f"ACCESS_PASSWORD aktif. Telefondan bağlantı adresi: http://{local_ip}:{port}",
         )
 
     try:
@@ -634,7 +635,7 @@ app.include_router(srs_module.router)
 
 def open_browser() -> None:
     """Opens the library page in the default web browser."""
-    webbrowser.open("http://127.0.0.1:8000")
+    webbrowser.open(f"http://127.0.0.1:{os.environ.get('PORT', '8000')}")
 
 
 if __name__ == "__main__":

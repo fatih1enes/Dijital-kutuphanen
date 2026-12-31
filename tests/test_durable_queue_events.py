@@ -233,4 +233,3 @@ class TestDesktopShell:
         assert shell.host == "127.0.0.1"
         assert shell.port == 8000
         assert shell.url == "http://127.0.0.1:8000"
-        assert shell._is_running is True
