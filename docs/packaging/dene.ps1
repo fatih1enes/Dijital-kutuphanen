@@ -45,10 +45,15 @@ function Use-Program([string]$Folder, [string]$Library) {
     $null = Invoke-RestMethod "$address/api/books" -TimeoutSec 20
     if (-not (Test-Path "$Library\kutuphane.db")) { throw "The library is not in $Library" }
 
-    Start-Sleep 5
-    if ((Get-Content "$Library\logs\pencere.log") -match 'No window could be opened') {
-        throw 'The program fell back to the browser'
+    # A new computer prepares Edge's engine first, so the window may come long after the server
+    while ($true) {
+        $log = Get-Content "$Library\logs\pencere.log"
+        if ($log -match 'No window could be opened') { throw 'The program fell back to the browser' }
+        if ($log -match 'open in its own window') { break }
+        if ((Get-Date) -gt $deadline) { throw 'The window stayed empty' }
+        Start-Sleep 1
     }
+    Start-Sleep 2
     $app.Refresh()
     if ($app.MainWindowHandle -eq 0) { throw 'The program has no window' }
     $null = $app.CloseMainWindow()

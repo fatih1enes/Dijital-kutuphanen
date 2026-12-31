@@ -253,6 +253,7 @@ class DesktopShell:
         self.window: Any = None
         self.tray_icon: Any = None
         self._closing = False
+        self._stopping = False
         self._engine_failed = threading.Event()
         self._ended = threading.Event()
 
@@ -274,7 +275,8 @@ class DesktopShell:
             timeout_graceful_shutdown=2,
         )
         self.server_instance = uvicorn.Server(config)
-        self.server_instance.run()
+        if not self._stopping:  # the window may have been closed while the app was loading
+            self.server_instance.run()
 
     def _start_server(self) -> None:
         self.server_thread = threading.Thread(target=self._run_server, daemon=True)
@@ -282,6 +284,7 @@ class DesktopShell:
 
     def _stop_server(self) -> None:
         """Let the server finish its writes; ending the program first could cut them short."""
+        self._stopping = True
         if self.server_instance:
             self.server_instance.should_exit = True
         if self.server_thread:
@@ -370,6 +373,7 @@ class DesktopShell:
             self._allow_browser_habits()
             # Replaced, so that going back does not return to the opening page
             self.window.run_js(f"location.replace('{self.url}')")
+            logger.info("The library is open in its own window")
         elif not self._closing:
             log_dir = os.path.join(DATA_DIR, "logs")
             self.window.load_html(
@@ -413,9 +417,10 @@ class DesktopShell:
             except Exception as exc:
                 logger.debug("Reading position was not asked for: %s", exc)
 
-        saver = threading.Thread(target=save, daemon=True)
-        saver.start()
-        saver.join(timeout=2)
+        if self.window.events.loaded.is_set():
+            saver = threading.Thread(target=save, daemon=True)
+            saver.start()
+            saver.join(timeout=2)
         self.window.destroy()
 
     def _show_window(self) -> None:
@@ -492,16 +497,18 @@ class DesktopShell:
         try:
             if _webview2_installed():
                 self._show_window()
-                if self._engine_failed.is_set():
+                # Closing the window while it opens stops the engine too; that is no failure
+                if self._engine_failed.is_set() and not self._closing:
                     raise RuntimeError("Edge's engine did not start")
             else:
                 self._show_in_browser()
         except Exception as exc:
             if self._closing:
-                raise
-            logger.warning("No window could be opened, using the browser: %s", exc)
-            self.window = None
-            self._show_in_browser()
+                logger.exception("The window did not close properly")
+            else:
+                logger.warning("No window could be opened, using the browser: %s", exc)
+                self.window = None
+                self._show_in_browser()
         finally:
             if self.tray_icon:
                 self.tray_icon.stop()

@@ -143,6 +143,7 @@ class TestFolderThatCannotBeWritten:
 class FakeWindow:
     def __init__(self, page_answers=True):
         self.events = SimpleNamespace(loaded=threading.Event())
+        self.events.loaded.set()
         self.calls = []
         self.page_answers = page_answers
         self.destroyed = threading.Event()
@@ -205,6 +206,15 @@ class TestClosing:
         shell.launch()
         assert order == ["window closed", "server finished"]
 
+    def test_server_does_not_start_after_the_window_was_closed(self, monkeypatch):
+        """The app takes a while to load; the reader may have left before it is ready."""
+        import uvicorn
+
+        monkeypatch.setattr(uvicorn.Server, "run", lambda self: pytest.fail("nobody needs it"))
+        shell = DesktopShell()
+        shell._stop_server()
+        shell._run_server()
+
 
 class TestWithoutTheWindowEngine:
     @pytest.fixture(autouse=True)
@@ -242,6 +252,7 @@ class TestWithoutTheWindowEngine:
     def test_empty_window_is_closed_when_the_engine_does_not_start(self):
         shell = DesktopShell()
         shell.window = FakeWindow()
+        shell.window.events.loaded.clear()
         shell._engine_failed.set()
         shell._open_library()
         assert shell.window.calls == ["destroy"]
@@ -268,6 +279,26 @@ class TestWithoutTheWindowEngine:
         assert shell._engine_failed.is_set() is already_failed
         view.CoreWebView2InitializationCompleted[0](None, SimpleNamespace(IsSuccess=False))
         assert shell._engine_failed.is_set()
+
+    def test_window_closed_while_it_opens_is_not_taken_for_a_failure(self, monkeypatch):
+        """Closing stops the engine half way, which it reports as an error."""
+        shell = DesktopShell()
+
+        def close_early():
+            shell.window = FakeWindow()
+            shell.window.events.loaded.clear()
+            assert shell._on_closing() is False
+            assert shell.window.destroyed.wait(5)
+            assert shell.window.calls == ["hide", "destroy"]  # no page yet, nothing to save
+            shell._engine_failed.set()
+
+        monkeypatch.setattr(shell, "_start_server", lambda: None)
+        monkeypatch.setattr(shell, "_show_window", close_early)
+        monkeypatch.setattr(shell, "_show_in_browser", lambda: pytest.fail("reader has left"))
+        monkeypatch.setattr(desktop, "_webview2_installed", lambda: True)
+        monkeypatch.setenv("PORT", "")
+        monkeypatch.setenv("AUTO_OPEN_BROWSER", "")
+        shell.launch()
 
     def test_reader_is_told_when_the_server_does_not_start(self, monkeypatch):
         told = []
