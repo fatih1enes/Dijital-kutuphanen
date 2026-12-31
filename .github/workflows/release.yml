@@ -1,10 +1,17 @@
 name: Windows packages
 
 # A version tag builds the files and prepares a draft release; it goes public only when the draft
-# is published by hand. Started by hand from the Actions page, it only builds the files.
+# is published by hand. Started by hand, or by a change to the packaging, it only builds the files
+# and tries them, so that a problem shows before there is a tag.
 'on':
   push:
     tags: ['v*']
+    branches: [master]
+    paths:
+      - '.github/workflows/release.yml'
+      - 'docs/packaging/**'
+      - 'app/desktop.py'
+      - 'pyproject.toml'
   workflow_dispatch:
 
 permissions:
@@ -40,44 +47,11 @@ jobs:
       - name: Build
         run: python docs/packaging/paketle.py
 
-      - name: Install, open, close and remove the program
+      - name: Install, open, close and remove the program; open the portable one
         shell: pwsh
         env:
           HOST: 127.0.0.1
-        run: |
-          $ErrorActionPreference = 'Stop'
-          $program = "$env:LOCALAPPDATA\Programs\DijitalKutuphane"
-          $library = "$env:LOCALAPPDATA\DijitalKutuphane\veriler\kutuphane.db"
-          Start-Process dist\DijitalKutuphane-Kurulum.exe -ArgumentList '/VERYSILENT', '/SUPPRESSMSGBOXES' -Wait
-          $app = Start-Process "$program\DijitalKutuphane.exe" -PassThru
-          Invoke-RestMethod http://127.0.0.1:8000/ready -MaximumRetryCount 60 -RetryIntervalSec 1
-          Invoke-RestMethod http://127.0.0.1:8000/api/books
-          if (-not (Test-Path $library)) { throw "The library is not in the reader's own folder" }
-          $null = $app.CloseMainWindow()
-          if (-not $app.WaitForExit(20000)) { $app | Stop-Process -Force }
-          Start-Process "$program\unins000.exe" -ArgumentList '/VERYSILENT', '/SUPPRESSMSGBOXES' -Wait
-          if (Test-Path "$program\DijitalKutuphane.exe") { throw 'The program was not removed' }
-          if (-not (Test-Path $library)) { throw 'Removing the program also removed the library' }
-
-      # Windows marks the files of a downloaded ZIP; the program must still get its own window
-      - name: Open the portable program as if it was downloaded
-        shell: pwsh
-        env:
-          HOST: 127.0.0.1
-        run: |
-          $ErrorActionPreference = 'Stop'
-          Expand-Archive dist\DijitalKutuphane-Tasinabilir.zip "$env:RUNNER_TEMP\indirilen"
-          $program = "$env:RUNNER_TEMP\indirilen\DijitalKutuphane"
-          Get-ChildItem $program -Recurse -File | Where-Object Name -ne 'DijitalKutuphane.exe' |
-            ForEach-Object { Set-Content -LiteralPath $_.FullName -Stream Zone.Identifier -Value "[ZoneTransfer]`r`nZoneId=3" }
-          $app = Start-Process "$program\DijitalKutuphane.exe" -PassThru
-          Invoke-RestMethod http://127.0.0.1:8000/ready -MaximumRetryCount 60 -RetryIntervalSec 1
-          Start-Sleep 5
-          if (-not (Test-Path "$program\veriler\kutuphane.db")) { throw 'The library is not beside the program' }
-          $log = Get-ChildItem "$program\veriler\logs" -File | Get-Content
-          if ($log -match 'No window could be opened') { $log; throw 'The program fell back to the browser' }
-          $null = $app.CloseMainWindow()
-          if (-not $app.WaitForExit(20000)) { $app | Stop-Process -Force }
+        run: docs/packaging/dene.ps1
 
       - name: Keep the files
         uses: actions/upload-artifact@v7
