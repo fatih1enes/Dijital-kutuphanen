@@ -6,37 +6,54 @@ param(
     [string]$Temp = $(if ($env:RUNNER_TEMP) { $env:RUNNER_TEMP } else { $env:TEMP })
 )
 $ErrorActionPreference = 'Stop'
-$address = "http://127.0.0.1:$(if ($env:PORT) { $env:PORT } else { 8000 })"
 $script:logs = $null
+$script:app = $null
+
+function Get-OpenPort {
+    # The program moves to the next port when the usual one is taken
+    (Get-NetTCPConnection -State Listen -OwningProcess $script:app.Id -ErrorAction SilentlyContinue |
+        Select-Object -First 1).LocalPort
+}
 
 trap {
-    Write-Host "::error::$_"
-    if ($script:logs -and (Test-Path $script:logs)) { Get-ChildItem $script:logs -File | Get-Content -Tail 60 }
+    # Everything goes into one annotation: those can be read without signing in, the log cannot
+    $lines = @("$_")
+    if ($script:app -and -not $script:app.HasExited) {
+        $script:app.Refresh()
+        $lines += "window '$($script:app.MainWindowTitle)', port '$(Get-OpenPort)', processor $($script:app.CPU) s"
+    }
+    if ($script:logs -and (Test-Path $script:logs)) {
+        $lines += Get-ChildItem $script:logs -File | ForEach-Object { "--- $($_.Name)"; Get-Content $_.FullName -Tail 30 -Encoding UTF8 }
+    }
+    Write-Host "::error::$(($lines -join "`n").Replace('%', '%25').Replace("`r", '').Replace("`n", '%0A'))"
     exit 1
 }
 
 function Use-Program([string]$Folder, [string]$Library) {
     $script:logs = "$Library\logs"
-    $app = Start-Process "$Folder\DijitalKutuphane.exe" -PassThru
+    $script:app = $app = Start-Process "$Folder\DijitalKutuphane.exe" -PassThru
     $null = $app.Handle  # keeps the exit code readable
     $deadline = (Get-Date).AddSeconds(120)
     while ($true) {
         if ($app.HasExited) { throw "The program ended with code $($app.ExitCode)" }
-        try { $null = Invoke-RestMethod "$address/ready" -TimeoutSec 5; break }
-        catch { if ((Get-Date) -gt $deadline) { throw "The library did not open: $_" } }
+        if ((Get-Date) -gt $deadline) { throw 'The library did not open' }
         Start-Sleep -Milliseconds 500
+        if (-not ($port = Get-OpenPort)) { continue }
+        $address = "http://127.0.0.1:$port"
+        try { $null = Invoke-RestMethod "$address/ready" -TimeoutSec 5; break } catch { continue }
     }
     $null = Invoke-RestMethod "$address/api/books" -TimeoutSec 20
     if (-not (Test-Path "$Library\kutuphane.db")) { throw "The library is not in $Library" }
 
     Start-Sleep 5
-    if ((Get-ChildItem "$Library\logs" -File | Get-Content) -match 'No window could be opened') {
+    if ((Get-Content "$Library\logs\pencere.log") -match 'No window could be opened') {
         throw 'The program fell back to the browser'
     }
     $app.Refresh()
     if ($app.MainWindowHandle -eq 0) { throw 'The program has no window' }
     $null = $app.CloseMainWindow()
     if (-not $app.WaitForExit(20000)) { $app | Stop-Process -Force; throw 'The program did not close' }
+    Write-Host "::notice::$Folder opened in its own window at $address"
 }
 
 $library = "$env:LOCALAPPDATA\DijitalKutuphane\veriler"
@@ -47,7 +64,7 @@ Use-Program $Program $library
 Start-Process "$Program\unins000.exe" -ArgumentList $quiet -Wait
 if (Test-Path "$Program\DijitalKutuphane.exe") { throw 'The program was not removed' }
 if (-not (Test-Path "$library\kutuphane.db")) { throw 'Removing the program also removed the library' }
-Write-Host '::notice::Installed, opened in its own window, closed and removed; the library stayed.'
+Write-Host '::notice::Installed, closed and removed; the library stayed.'
 
 # Windows marks every file of a downloaded ZIP. The mark on the program itself only leads to the
 # question "run anyway?", which nobody could answer here.
@@ -58,4 +75,3 @@ Get-ChildItem $portable -Recurse -File | Where-Object Name -ne 'DijitalKutuphane
     Set-Content -LiteralPath $_.FullName -Stream Zone.Identifier -Value "[ZoneTransfer]`r`nZoneId=3"
 }
 Use-Program $portable "$portable\veriler"
-Write-Host '::notice::The downloaded portable program opened in its own window, with its library beside it.'
