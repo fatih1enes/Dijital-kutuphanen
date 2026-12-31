@@ -35,6 +35,7 @@ Yayınlanan ilk sürüm. PDF, EPUB ve TXT kitaplarınızı kendi bilgisayarını
 
 #### Düzeltilenler
 - `python -m app.desktop` ile açılan pencerede tema, yazı boyu gibi tercihler hatırlanır; dosya, yedek ve not indirmeleri çalışır; telefon da bağlanabilir. Program ikinci kez açılırsa açık olan pencere öne gelir.
+- Windows'un pencere motoru çalışmıyorsa kitaplık tarayıcıda açılır; program klasörüne yazılamıyorsa nedeni ekranda söylenir.
 - Başka bir klasöre ya da bilgisayara taşınan kitaplıkta EPUB ve TXT kitapların arama dizini de yenilenir.
 - PDF'te metin seçimi fareyi izler: aşağı çekince sayfanın geri kalanı seçilmez, sütunlar ve alt bilgiler karışmaz. Çift tık kelimeyi, üç tık satırı seçer.
 - Sayfa sonunu aşan seçim iki sayfada da çizilir.

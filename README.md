@@ -91,7 +91,7 @@ Aşağıdaki arka uç modülleri REST uç noktaları (tanımları: `/openapi.jso
 [Son sürümün](https://github.com/fatih1enes/Dijital-kutuphanen/releases/latest) altından birini indirin. İkisi de Python ya da başka bir şey kurmanızı gerektirmez:
 
 - **`DijitalKutuphane-Kurulum.exe`** programı kurar, başlat menüsüne ekler. Yönetici izni istemez. Kitaplarınız `%LOCALAPPDATA%\DijitalKutuphane` klasöründe durur; programı güncellemek ya da kaldırmak onlara dokunmaz.
-- **`DijitalKutuphane-Tasinabilir.zip`** kurulum istemez. Klasörü istediğiniz yere (USB bellek de olur) açıp `DijitalKutuphane.exe` dosyasını çalıştırın; kitaplar aynı klasörde kalır.
+- **`DijitalKutuphane-Tasinabilir.zip`** kurulum istemez. Önce ZIP'i istediğiniz yere (USB bellek de olur) çıkarın, sonra klasördeki `DijitalKutuphane.exe` dosyasını çalıştırın; kitaplar aynı klasörde kalır.
 
 > [!NOTE]
 > Program ücretli bir sertifikayla imzalı olmadığı için Windows ilk açılışta "bilgisayarınızı korudu" uyarısı gösterebilir: **Ek bilgi > Yine de çalıştır**. Ağ izni sorusu telefondan okuyabilmeniz içindir; izin vermezseniz program bu bilgisayarda aynen çalışır.

@@ -7,6 +7,7 @@ import subprocess
 import sys
 import threading
 import uuid
+from types import SimpleNamespace
 
 import pytest
 
@@ -100,9 +101,48 @@ class TestSecondLaunch:
         assert second.claim(patience=60) is False
         assert shown == [1]
 
+    def test_second_copy_opens_the_browser_when_the_first_has_no_window(
+        self, monkeypatch, tmp_path
+    ):
+        opened = []
+        monkeypatch.setattr(desktop, "APP_DIR", str(tmp_path))
+        monkeypatch.setattr(desktop, "bring_window_forward", lambda: False)
+        monkeypatch.setattr(desktop.webbrowser, "open", opened.append)
+        second = SingleInstance()
+        monkeypatch.setattr(second, "_acquire", lambda: False)
+        with socket.create_server(("127.0.0.1", 0)) as running:
+            port = running.getsockname()[1]
+            (tmp_path / "pencere").mkdir()
+            (tmp_path / "pencere" / "tarayicida").write_text(str(port))
+            assert second.claim(patience=60) is False
+        assert opened == [f"http://127.0.0.1:{port}"]
+        assert second.claim(patience=0) is False  # it has ended: nothing to open
+        assert len(opened) == 1
+
+
+class TestFolderThatCannotBeWritten:
+    def test_reader_is_told_and_the_program_ends(self, monkeypatch, tmp_path):
+        told = []
+        blocked = tmp_path / "dosya"
+        blocked.write_text("")  # a file where the folder should be
+        monkeypatch.setattr(desktop, "APP_DIR", str(tmp_path))
+        monkeypatch.setattr(desktop, "DATA_DIR", str(blocked / "veriler"))
+        monkeypatch.setattr(desktop, "_tell", told.append)
+        monkeypatch.setattr(desktop, "SingleInstance", lambda: pytest.fail("must not start"))
+        desktop.main()
+        assert len(told) == 1
+        assert str(blocked) in told[0]
+
+    def test_trial_leaves_nothing_behind(self, monkeypatch, tmp_path):
+        monkeypatch.setattr(desktop, "APP_DIR", str(tmp_path))
+        monkeypatch.setattr(desktop, "DATA_DIR", str(tmp_path))
+        assert desktop._folder_not_writable() is None
+        assert list(tmp_path.iterdir()) == []
+
 
 class FakeWindow:
     def __init__(self, page_answers=True):
+        self.events = SimpleNamespace(loaded=threading.Event())
         self.calls = []
         self.page_answers = page_answers
         self.destroyed = threading.Event()
@@ -167,7 +207,12 @@ class TestClosing:
 
 
 class TestWithoutTheWindowEngine:
-    @pytest.mark.parametrize("reason", ["no engine", "window fails"])
+    @pytest.fixture(autouse=True)
+    def own_folder(self, monkeypatch, tmp_path):
+        monkeypatch.setattr(desktop, "APP_DIR", str(tmp_path))
+        self.mark = tmp_path / "pencere" / "tarayicida"
+
+    @pytest.mark.parametrize("reason", ["no engine", "window fails", "engine does not start"])
     def test_library_opens_in_the_browser_and_exit_still_works(self, monkeypatch, reason):
         opened = []
         shell = DesktopShell()
@@ -179,16 +224,60 @@ class TestWithoutTheWindowEngine:
         monkeypatch.setenv("AUTO_OPEN_BROWSER", "")
 
         def fail():
-            raise RuntimeError("no window")
+            if reason == "window fails":
+                raise RuntimeError("no window")
+            shell._engine_failed.set()
 
         def open_browser(url):
             opened.append(url)
+            assert self.mark.read_text() == "8000"  # where a second copy finds this one
             shell.quit()
 
         monkeypatch.setattr(shell, "_show_window", fail)
         monkeypatch.setattr(desktop.webbrowser, "open", open_browser)
         shell.launch()
         assert opened == ["http://127.0.0.1:8000"]
+        assert not self.mark.exists()
+
+    def test_empty_window_is_closed_when_the_engine_does_not_start(self):
+        shell = DesktopShell()
+        shell.window = FakeWindow()
+        shell._engine_failed.set()
+        shell._open_library()
+        assert shell.window.calls == ["destroy"]
+        assert shell._on_closing() is True  # nothing to save, nothing to hide
+
+    @pytest.mark.parametrize("already_failed", [True, False])
+    def test_engine_failure_is_noticed_before_and_after_listening(
+        self, monkeypatch, already_failed
+    ):
+        class Listeners(list):
+            def __iadd__(self, listener):
+                self.append(listener)
+                return self
+
+        view = SimpleNamespace(
+            CoreWebView2InitializationCompleted=Listeners(),
+            EnsureCoreWebView2Async=lambda _: SimpleNamespace(IsFaulted=already_failed),
+        )
+        browser = SimpleNamespace(webview=view)
+        shell = DesktopShell()
+        shell.window = SimpleNamespace(native=SimpleNamespace(browser=browser))
+        monkeypatch.setattr(desktop.sys, "platform", "win32")
+        shell._watch_engine()
+        assert shell._engine_failed.is_set() is already_failed
+        view.CoreWebView2InitializationCompleted[0](None, SimpleNamespace(IsSuccess=False))
+        assert shell._engine_failed.is_set()
+
+    def test_reader_is_told_when_the_server_does_not_start(self, monkeypatch):
+        told = []
+        shell = DesktopShell()
+        monkeypatch.setattr(shell, "_setup_tray", lambda: None)
+        monkeypatch.setattr(shell, "wait_for_server", lambda timeout=0: False)
+        monkeypatch.setattr(desktop, "_tell", told.append)
+        monkeypatch.setattr(desktop.webbrowser, "open", lambda url: pytest.fail("nothing to show"))
+        shell._show_in_browser()  # returns instead of staying behind unseen
+        assert len(told) == 1
 
 
 def test_message_page_shows_text_safely_with_its_own_font():

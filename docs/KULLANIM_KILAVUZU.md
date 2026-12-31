@@ -47,7 +47,7 @@ Dijital Kütüphane PDF, EPUB ve TXT kitaplarınızı kendi bilgisayarınızda t
 - **Tarayıcıda açmak:** Saatin yanındaki simgeye sağ tıklayıp **Tarayıcıda aç**'ı seçin. Pencereyi kapatınca program da kapanır; telefondan okurken açık kalmalıdır.
 - **Güncellemek:** Programı kapatın, yeni kurulum dosyasını indirip çalıştırın. Kitaplarınız, notlarınız ve ayarlarınız kalır.
 - **Kitapların yeri:** `%LOCALAPPDATA%\DijitalKutuphane`. Bu adresi Dosya Gezgini'nin adres çubuğuna yazarsanız klasör açılır. Programı kaldırmak bu klasörü silmez.
-- **Kurmadan kullanmak:** **`DijitalKutuphane-Tasinabilir.zip`** dosyasını bir klasöre ya da USB belleğe açıp içindeki `DijitalKutuphane.exe` dosyasını çalıştırın. Kitaplar o klasörde kalır, klasörü olduğu gibi taşıyabilirsiniz.
+- **Kurmadan kullanmak:** **`DijitalKutuphane-Tasinabilir.zip`** dosyasını önce bir klasöre ya da USB belleğe çıkarın, sonra içindeki `DijitalKutuphane.exe` dosyasını çalıştırın. ZIP'in içinden çalıştırırsanız program açılmaz. Kitaplar o klasörde kalır, klasörü olduğu gibi taşıyabilirsiniz.
 
 ---
 

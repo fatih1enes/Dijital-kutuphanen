@@ -32,6 +32,10 @@ NIGHT_PAPER = "#181512"
 # The installer looks for this name too, to close the program before replacing its files
 INSTANCE_NAME = "DijitalKutuphane"
 SLOWEST_START_SECONDS = 90.0
+SLOWEST_WINDOW_SECONDS = 45.0
+NOT_OPENED = (
+    "Kitaplığın açılamadı. Programı kapatıp yeniden aç; olmazsa bilgisayarı yeniden başlat."
+)
 
 
 def create_tray_icon_image() -> Image.Image:
@@ -149,6 +153,49 @@ def bring_window_forward() -> bool:
     return False
 
 
+def _browser_mark() -> Path:
+    """Return the file that holds the port while the library is shown in the browser."""
+    return Path(APP_DIR, "pencere", "tarayicida")
+
+
+def open_running_copy_in_browser() -> bool:
+    """Show the library of the running copy that has no window; True when there is one."""
+    try:
+        port = int(_browser_mark().read_text("utf-8"))
+    except (OSError, ValueError):
+        return False
+    with socket.socket(socket.AF_INET, socket.SOCK_STREAM) as probe:
+        probe.settimeout(0.5)
+        if probe.connect_ex(("127.0.0.1", port)) != 0:
+            return False
+    webbrowser.open(f"http://127.0.0.1:{port}")  # NOSONAR
+    return True
+
+
+def _tell(message: str) -> None:
+    """Show a message that needs neither the server nor the window."""
+    if sys.stderr is not None:
+        print(message, file=sys.stderr)
+    if sys.platform == "win32":
+        import ctypes
+
+        # MB_ICONWARNING | MB_SETFOREGROUND
+        ctypes.WinDLL("user32").MessageBoxW(None, message, WINDOW_TITLE, 0x30 | 0x10000)
+
+
+def _folder_not_writable() -> str | None:
+    """Return the library folder that refuses new files, if any."""
+    for folder in (APP_DIR, DATA_DIR):
+        trial = Path(folder, f"yazma-denemesi-{os.getpid()}")
+        try:
+            os.makedirs(folder, exist_ok=True)
+            trial.touch()
+            trial.unlink()
+        except OSError:
+            return folder
+    return None
+
+
 def _windows_is_shutting_down() -> bool:
     if sys.platform != "win32":
         return False
@@ -185,7 +232,9 @@ class SingleInstance:
         deadline = time.monotonic() + patience
         while not self._acquire():
             # No window: the previous copy is still opening, or saving before it ends
-            if bring_window_forward() or time.monotonic() > deadline:
+            if bring_window_forward() or open_running_copy_in_browser():
+                return False
+            if time.monotonic() > deadline:
                 return False
             time.sleep(0.3)
         return True
@@ -204,6 +253,7 @@ class DesktopShell:
         self.window: Any = None
         self.tray_icon: Any = None
         self._closing = False
+        self._engine_failed = threading.Event()
         self._ended = threading.Event()
 
     # ── Server ──────────────────────────────────────────────────────────────
@@ -284,9 +334,38 @@ class DesktopShell:
 
     # ── Window ──────────────────────────────────────────────────────────────
 
+    def _watch_engine(self) -> None:
+        """Notice that Edge's engine did not start; pywebview leaves an empty window then."""
+        if sys.platform != "win32":
+            return
+
+        def started(_sender: Any, result: Any) -> None:
+            if not result.IsSuccess:
+                self._engine_failed.set()
+
+        view = self.window.native.browser.webview
+        view.CoreWebView2InitializationCompleted += started
+        # A missing engine fails before anyone can listen; asking again gives the same answer
+        if view.EnsureCoreWebView2Async(None).IsFaulted:
+            self._engine_failed.set()
+
+    def _window_works(self) -> bool:
+        """Wait for the opening page; without it the window would stay empty."""
+        deadline = time.monotonic() + SLOWEST_WINDOW_SECONDS
+        while not self.window.events.loaded.wait(0.1):
+            if self._closing or self._engine_failed.is_set():
+                return False
+            if time.monotonic() > deadline:
+                self._engine_failed.set()
+                return False
+        return True
+
     def _open_library(self) -> None:
         """Replace the opening page with the library once the server answers."""
-        self.window.events.loaded.wait(20)  # the server may well be ready before the window is
+        if not self._window_works():
+            if not self._closing:
+                self.window.destroy()  # launch() goes on in the browser
+            return
         if self.wait_for_server(SLOWEST_START_SECONDS):
             self._allow_browser_habits()
             # Replaced, so that going back does not return to the opening page
@@ -295,7 +374,7 @@ class DesktopShell:
             log_dir = os.path.join(DATA_DIR, "logs")
             self.window.load_html(
                 _message_page(
-                    "Kitaplığın açılamadı. Programı kapatıp yeniden aç; olmazsa bilgisayarı yeniden başlat.",
+                    NOT_OPENED,
                     f"Ayrıntılar bu klasörde: {log_dir}",
                 )
             )
@@ -319,7 +398,7 @@ class DesktopShell:
 
     def _on_closing(self) -> bool:
         """Hide the window at once, but keep the page until it has saved the reading position."""
-        if self._closing or _windows_is_shutting_down():
+        if self._closing or self._engine_failed.is_set() or _windows_is_shutting_down():
             return True
         self._closing = True
         self.window.hide()
@@ -359,6 +438,7 @@ class DesktopShell:
             background_color=NIGHT_PAPER if _windows_is_dark() else PAPER,
             text_select=True,
         )
+        self.window.events.before_show += self._watch_engine
         self.window.events.closing += self._on_closing
         self.window.events.maximized += lambda: was_maximized.touch()
         self.window.events.restored += lambda: was_maximized.unlink(missing_ok=True)
@@ -379,11 +459,23 @@ class DesktopShell:
     def _show_in_browser(self) -> None:
         """Fall back to the reader's browser; the tray icon ends the program."""
         self._setup_tray()
-        if self.wait_for_server(SLOWEST_START_SECONDS):
-            webbrowser.open(self.url)
+        if not self.wait_for_server(SLOWEST_START_SECONDS):
+            _tell(f"{NOT_OPENED}\n\nAyrıntılar bu klasörde:\n{os.path.join(DATA_DIR, 'logs')}")
+            return
+        mark = _browser_mark()
+        mark.parent.mkdir(parents=True, exist_ok=True)
+        mark.write_text(str(self.port), "utf-8")
+        webbrowser.open(self.url)
+        with contextlib.suppress(Exception):
+            self.tray_icon.notify(
+                "Kitaplığın tarayıcıda açıldı. Programı kapatmak için bu simgeye sağ tıklayıp "
+                "Çıkış'ı seç.",
+                WINDOW_TITLE,
+            )
         with contextlib.suppress(KeyboardInterrupt):
             while not self._ended.is_set():
                 self._ended.wait(1)
+        mark.unlink(missing_ok=True)
 
     def quit(self) -> None:
         """Close the window, or end the program when there is none."""
@@ -400,6 +492,8 @@ class DesktopShell:
         try:
             if _webview2_installed():
                 self._show_window()
+                if self._engine_failed.is_set():
+                    raise RuntimeError("Edge's engine did not start")
             else:
                 self._show_in_browser()
         except Exception as exc:
@@ -428,13 +522,27 @@ def _keep_output() -> None:
 
 def main() -> None:
     """Launch the native desktop shell."""
+    if folder := _folder_not_writable():
+        _tell(
+            f"Program, kitapların saklandığı klasöre yazamıyor:\n\n{folder}\n\n"
+            + (
+                "Program klasörünü Belgeler ya da USB bellek gibi bir yere taşıyıp oradan aç."
+                if IS_PORTABLE
+                else "Diskte yer olduğundan ve klasörün salt okunur olmadığından emin olup yeniden dene."
+            )
+        )
+        return
     instance = SingleInstance()
     if not instance.claim():
         return
     _keep_output()
     host = os.environ.get("HOST", "").strip() or "0.0.0.0"  # nosec B104 - phones; needs a password
     port = pick_port(int(os.environ.get("PORT", "").strip() or 8000), host)
-    DesktopShell(host=host, port=port).launch()
+    try:
+        DesktopShell(host=host, port=port).launch()
+    except Exception:
+        logger.exception("The program ended with an error")
+        _tell(f"{NOT_OPENED}\n\nAyrıntılar bu klasörde:\n{os.path.join(DATA_DIR, 'logs')}")
     if sys.platform == "win32":
         # Everything is saved and closed by now. Leaving the usual way takes five more seconds to
         # unload .NET, and the program could not be opened again meanwhile.

@@ -32,6 +32,17 @@ Yeni sürüme geçerken "veriler" klasörünü, "pencere" klasörünü ve config
 """
 
 
+# Windows marks every file of a downloaded ZIP as coming from the internet, and .NET then refuses
+# to load the window's parts. This is the setting Microsoft documents for programs like that.
+NET_SETTINGS = """<?xml version="1.0" encoding="utf-8"?>
+<configuration>
+  <runtime>
+    <loadFromRemoteSources enabled="true"/>
+  </runtime>
+</configuration>
+"""
+
+
 def build_program() -> None:
     """Collect Python, the libraries and the app into one folder."""
     subprocess.run(
@@ -43,6 +54,7 @@ def build_program() -> None:
         check=True,
         cwd=ROOT,
     )
+    (PROGRAM / "DijitalKutuphane.exe.config").write_text(NET_SETTINGS, encoding="utf-8")
 
 
 def build_portable_zip() -> None:

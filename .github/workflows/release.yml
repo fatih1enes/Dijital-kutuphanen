@@ -59,6 +59,26 @@ jobs:
           if (Test-Path "$program\DijitalKutuphane.exe") { throw 'The program was not removed' }
           if (-not (Test-Path $library)) { throw 'Removing the program also removed the library' }
 
+      # Windows marks the files of a downloaded ZIP; the program must still get its own window
+      - name: Open the portable program as if it was downloaded
+        shell: pwsh
+        env:
+          HOST: 127.0.0.1
+        run: |
+          $ErrorActionPreference = 'Stop'
+          Expand-Archive dist\DijitalKutuphane-Tasinabilir.zip "$env:RUNNER_TEMP\indirilen"
+          $program = "$env:RUNNER_TEMP\indirilen\DijitalKutuphane"
+          Get-ChildItem $program -Recurse -File | Where-Object Name -ne 'DijitalKutuphane.exe' |
+            ForEach-Object { Set-Content -LiteralPath $_.FullName -Stream Zone.Identifier -Value "[ZoneTransfer]`r`nZoneId=3" }
+          $app = Start-Process "$program\DijitalKutuphane.exe" -PassThru
+          Invoke-RestMethod http://127.0.0.1:8000/ready -MaximumRetryCount 60 -RetryIntervalSec 1
+          Start-Sleep 5
+          if (-not (Test-Path "$program\veriler\kutuphane.db")) { throw 'The library is not beside the program' }
+          $log = Get-ChildItem "$program\veriler\logs" -File | Get-Content
+          if ($log -match 'No window could be opened') { $log; throw 'The program fell back to the browser' }
+          $null = $app.CloseMainWindow()
+          if (-not $app.WaitForExit(20000)) { $app | Stop-Process -Force }
+
       - name: Keep the files
         uses: actions/upload-artifact@v7
         with:
